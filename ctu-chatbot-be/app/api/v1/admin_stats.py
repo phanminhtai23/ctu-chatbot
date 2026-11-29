@@ -9,6 +9,7 @@ from app.api.deps import require_admin
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import UsageEvent
+from app.services.llm.proxy import gemini_capacity
 from app.services.usage import MAX_RANGE_DAYS, Granularity, compute_stats, stats_csv
 
 router = APIRouter(prefix="/admin/stats", tags=["admin"], dependencies=[Depends(require_admin)])
@@ -26,17 +27,17 @@ def gemini_quota(db: Session = Depends(get_db)) -> dict:
             UsageEvent.cached.is_(False), UsageEvent.created_at >= start, UsageEvent.created_at <= now,
         )) or 0
 
-    keys = len(settings.gemini_api_keys)
+    keys, rpm, rpd = gemini_capacity(settings.llm_model)
     minute_start = now - timedelta(minutes=1)
     day_start_utc = day_start.astimezone(timezone.utc)
     minute = completed_since(minute_start)
     day = completed_since(day_start_utc)
-    rpm_limit = keys * settings.gemini_quota_rpm_per_project
-    rpd_limit = keys * settings.gemini_quota_rpd_per_project
+    rpm_limit = keys * rpm
+    rpd_limit = keys * rpd
     return {
         "model": settings.llm_model, "key_count": keys,
-        "rpm_per_project": settings.gemini_quota_rpm_per_project,
-        "rpd_per_project": settings.gemini_quota_rpd_per_project,
+        "rpm_per_project": rpm,
+        "rpd_per_project": rpd,
         "minute": {"completed_chats": minute, "capacity": rpm_limit, "estimated_remaining": max(0, rpm_limit - minute)},
         "day": {"completed_chats": day, "capacity": rpd_limit, "estimated_remaining": max(0, rpd_limit - day)},
         "day_reset_at": next_day.astimezone(timezone.utc).isoformat(), "generated_at": now.isoformat(),

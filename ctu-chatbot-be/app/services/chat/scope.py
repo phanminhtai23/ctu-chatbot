@@ -19,6 +19,7 @@ from typing import Protocol
 from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
 
 from app.services.chat.text import message_text
+from app.services.llm.gemini import DecisionClient
 
 logger = logging.getLogger("app.chat")
 
@@ -38,13 +39,23 @@ _REGULATION_HINT = re.compile(
     re.IGNORECASE,
 )
 
-CLASSIFY_PROMPT = """Phân loại tin nhắn của sinh viên gửi cho chatbot học vụ Trường Đại học Cần Thơ (CTU). Trả về DUY NHẤT một từ:
-- regulation: hỏi về QUY CHẾ ĐÀO TẠO / công tác học vụ sinh viên đại học chính quy: tín chỉ, điểm và cách tính điểm, ĐTBCHK, ĐTBCTL, xếp loại, cảnh báo học tập, buộc thôi học, học bổng khuyến khích, đăng ký học phần, học cải thiện, tốt nghiệp, thôi học/bảo lưu, kỷ luật, điểm rèn luyện...
-- external: về Trường ĐH Cần Thơ hoặc việc học nhưng KHÔNG nằm trong quy chế: mức học phí cụ thể, lịch thi/lịch học/lịch nghỉ, ký túc xá, thư viện, điểm chuẩn/tuyển sinh, thủ tục hành chính, thông tin liên hệ, tin tức/thông báo, email/mật khẩu sinh viên, cơ sở vật chất, các khoa/ngành...
-- offtopic: không liên quan đến Trường hay việc học (thời tiết, nấu ăn, thơ, lập trình chung, giá vàng, thể thao...)
-- smalltalk: chào hỏi, cảm ơn, hỏi bot là ai/làm được gì.
-Lưu ý: quy chế chỉ nêu NGUYÊN TẮC (ví dụ "học phí tính theo tổng số tín chỉ đăng ký, mức học phí do Hiệu trưởng quyết định") chứ không có số tiền, lịch hay tin tức cụ thể. Hỏi con số/mức tiền/ngày giờ/địa điểm cụ thể của Trường là external; hỏi nguyên tắc, điều kiện, cách tính theo quy chế là regulation.
-Chỉ trả về đúng một trong bốn từ trên."""
+ROUTE_CRITERIA = {
+    REGULATION: "Hỏi về quy chế đào tạo hoặc công tác học vụ đại học chính quy, như tín chỉ, điểm, đăng ký học phần, "
+                "xếp loại, cảnh báo học tập, học bổng, tốt nghiệp, bảo lưu hoặc điểm rèn luyện.",
+    EXTERNAL: "Về Trường ĐH Cần Thơ hoặc việc học ngoài quy chế, như mức học phí cụ thể, lịch thi, ký túc xá, "
+              "thư viện, tuyển sinh, thủ tục hành chính hoặc thông báo.",
+    OFFTOPIC: "Không liên quan đến Trường hay việc học, như thời tiết, nấu ăn, thơ, lập trình chung hoặc thể thao.",
+    SMALLTALK: "Chào hỏi, cảm ơn, hỏi bot là ai hoặc bot làm được gì.",
+}
+CLASSIFY_INSTRUCTIONS = (
+    "Phân loại tin nhắn của sinh viên CTU. Câu hỏi về số tiền, ngày giờ hoặc địa điểm cụ thể của Trường "
+    "thuộc external. Câu hỏi về nguyên tắc, điều kiện hoặc cách tính theo quy chế thuộc regulation."
+)
+CLASSIFY_PROMPT = (
+    f"{CLASSIFY_INSTRUCTIONS}\n"
+    + "\n".join(f"- {name}: {description}" for name, description in ROUTE_CRITERIA.items())
+    + "\nChỉ trả về chính xác một id, không giải thích."
+)
 
 
 class ChatModel(Protocol):
@@ -74,7 +85,7 @@ def quick_route(question: str, top_score: float | None, routes: tuple[str, ...] 
 
 
 def classify(
-    llm: ChatModel,
+    llm: ChatModel | DecisionClient,
     history: list[BaseMessage],
     top_score: float | None,
     route_nodes: list[dict] | None = None,
@@ -84,7 +95,7 @@ def classify(
     humans = [m for m in history if isinstance(m, HumanMessage)]
     routes = tuple(node["id"] for node in route_nodes) if route_nodes else ROUTES
     fallback = REGULATION if REGULATION in routes else routes[0]
-    if not humans:
+    if not humans or len(routes) == 1:
         return fallback
     question = message_text(humans[-1])
     quick = quick_route(question, top_score, routes)
@@ -101,11 +112,17 @@ def classify(
             f"Chọn DUY NHẤT một id trong các tuyến đang bật:\n{options}\n"
             "Chỉ trả về chính xác một id, không giải thích."
         )
+    user_input = f"{context}Tin nhắn cần phân loại: {question[:500]}"
     try:
+        if isinstance(llm, DecisionClient):
+            criteria = {node["id"]: f"{node['label']}. {node['prompt']}" for node in route_nodes} if route_nodes else ROUTE_CRITERIA
+            instructions = router_prompt or (CLASSIFY_INSTRUCTIONS if not route_nodes else
+                                             "Tuyến dữ liệu nào phù hợp nhất với câu hỏi này của sinh viên CTU?")
+            return llm.choose(user_input, instructions, criteria)
         reply = "".join(
             message_text(c)
             for c in llm.stream(
-                [SystemMessage(content=prompt), HumanMessage(content=f"{context}Tin nhắn cần phân loại: {question[:500]}")]
+                [SystemMessage(content=prompt), HumanMessage(content=user_input)]
             )
         )
     except Exception:  # noqa: BLE001

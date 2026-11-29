@@ -7,7 +7,7 @@ PDF gốc là bản scan (không có lớp chữ), nên không thể tìm vị t
   3. Gộp thành app/data/qd3266/layout.json: Điều -> danh sách (trang, khung chữ nhật chuẩn hoá 0..1)
 
 Chạy lại khi PDF đổi:  python scripts/build_pdf_layout.py [--pdf đường_dẫn.pdf] [--skip-render]
-Cần: `pdftoppm` (poppler) trong PATH và GEMINI_API_KEY_* trong .env. Mất khoảng 3-5 phút (giãn cách 7s/trang
+Cần: `pdftoppm` (poppler) trong PATH và LLM proxy. Mất khoảng 3-5 phút (giãn cách 7s/trang
 để không vượt quota free).
 """
 
@@ -25,6 +25,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import settings  # noqa: E402
+from app.services.llm.proxy import proxy_sdk  # noqa: E402
 from app.services.rag.chunker import split_into_articles  # noqa: E402
 from app.services.rag.store import default_source_path  # noqa: E402
 
@@ -50,35 +51,6 @@ Quy tắc:
 - Mỗi khoản/đoạn là một khối riêng; một bảng là một khối.
 - KHÔNG chép lại nội dung chữ.
 Chỉ trả JSON: {{"blocks": [{{"article": 12, "box_2d": [ymin, xmin, ymax, xmax]}}, ...]}}"""
-
-
-class KeyRotator:
-    """Gọi Gemini bằng nhiều key: key nào bị 429 (hết hạn mức) thì chuyển sang key kế tiếp."""
-
-    def __init__(self, keys: list[str]):
-        from google import genai
-
-        self._clients = [genai.Client(api_key=k) for k in keys]
-        self._index = 0
-
-    @property
-    def models(self):
-        return self
-
-    def generate_content(self, **kwargs):
-        last: Exception | None = None
-        for _ in range(len(self._clients)):
-            try:
-                return self._clients[self._index].models.generate_content(**kwargs)
-            except Exception as exc:  # noqa: BLE001
-                text = str(exc)
-                if "429" in text or "RESOURCE_EXHAUSTED" in text:
-                    last = exc
-                    self._index = (self._index + 1) % len(self._clients)
-                    print(f"key hết hạn mức, chuyển sang key #{self._index + 1}", flush=True)
-                    continue
-                raise
-        raise last  # type: ignore[misc]
 
 
 def jpeg_size(path: Path) -> tuple[int, int]:
@@ -110,7 +82,10 @@ def ask_layout(client, image: bytes, page: int, previous: int | None) -> list[di
     from google.genai import types
 
     prompt = PROMPT.format(page=page, previous=previous if previous is not None else "(chưa có, trang đầu của Quy định)")
-    config = types.GenerateContentConfig(response_mime_type="application/json", temperature=0)
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json", temperature=0,
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
     last_error = ""
     for attempt in range(4):
         try:
@@ -143,10 +118,9 @@ def main() -> None:
     if not images:
         raise SystemExit(f"Chưa có ảnh trang trong {PAGES_DIR}")
 
-    keys = settings.gemini_api_keys
-    if not keys:
-        raise SystemExit("Chưa có GEMINI_API_KEY_* trong .env")
-    client = KeyRotator(keys)
+    if not settings.proxy_llm_key:
+        raise SystemExit("Chưa có PROXY_LLM_KEY trong .env")
+    client = proxy_sdk(settings.proxy_llm_ingest_route)
     titles = {c.article: c.title for c in split_into_articles(default_source_path().read_text(encoding="utf-8"))}
 
     pages_info: dict[str, dict] = {}

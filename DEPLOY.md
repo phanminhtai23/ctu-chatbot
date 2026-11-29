@@ -1,10 +1,11 @@
 # Hướng dẫn triển khai (deploy) CTU Chatbot
 
-GitHub Actions kiểm tra code, đưa image backend `linux/arm64` lên GHCR và gửi bản build frontend qua SSH để Nginx trên server phục vụ.
+GitHub Actions kiểm tra code, đưa image backend và LLM proxy `linux/arm64` lên GHCR và gửi bản build frontend qua SSH để Nginx trên server phục vụ.
 
 | Phần | Công nghệ | Chạy ở đâu |
 |---|---|---|
 | Backend (BE) | FastAPI + LangGraph + ChromaDB nhúng | Docker container trên server ARM64 |
+| LLM proxy | Gemini Key Proxy | Docker container trong mạng nội bộ |
 | Database | PostgreSQL 16 | Docker container trên cùng server, chỉ trong mạng nội bộ |
 | Frontend (FE) | React + Vite | File tĩnh do Nginx trên host phục vụ |
 
@@ -32,7 +33,7 @@ Nginx trên host phục vụ SPA và chuyển `/api/` tới backend ở `127.0.0
 ## 2. Chuẩn bị bên ngoài
 
 ### 2.1. API key Gemini
-- Lấy key ở Google AI Studio. Điền `GEMINI_API_KEY` (tuỳ chọn) và/hoặc `GEMINI_API_KEY_1`, `GEMINI_API_KEY_2`, ...; không giới hạn số thứ tự key. Khi hết hạn mức, key được tạm nghỉ theo `retryDelay` Gemini trả về hoặc theo loại quota (giây/phút/giờ/ngày), rồi tự xoay sang key kế tiếp.
+- Lấy key ở Google AI Studio và cấu hình trong `api-key-round-robin/.env`. Proxy dùng `PROXY_LLM_KEY` để xác thực backend. Xem [hướng dẫn proxy](api-key-round-robin/README.md#production).
 - Hạn mức Gemini tính theo **project**, không theo key: nhiều key cùng một project vẫn dùng chung một hạn mức. Muốn cộng dồn hạn mức, tạo mỗi key ở một project riêng.
 - Ước tính sức chịu tải (chưa đo thực tế), với `gemini-3.5-flash-lite` mức 15 RPM / 500 RPD mỗi project và 6 project: tối đa khoảng 60 lượt hỏi/phút và khoảng 2.000 lượt/ngày. Cùng một project thì chia cho số key. Bật billing để tăng hạn mức nhiều lần.
 
@@ -75,7 +76,7 @@ nano ctu-chatbot-be/.env
 chmod 600 ctu-chatbot-be/.env
 ```
 
-Kiểm tra user SSH có quyền ghi file `docker-compose.prod.yml` trong thư mục trên và chạy Docker. File `.env` production đã có tại `ctu-chatbot-be/.env`; workflow kiểm tra và dùng đúng file này. **Không commit hoặc gửi file này lên GitHub**.
+Kiểm tra user SSH có quyền ghi file `docker-compose.prod.yml` trong thư mục trên và chạy Docker. Đặt file `.env` production của backend và proxy trực tiếp trên máy chủ. GitHub Actions truyền manifest, script deploy và bản build frontend qua SSH.
 
 ### 3.2. Cấu hình GitHub Actions
 Trong repository → **Settings → Secrets and variables → Actions**, khai báo:
@@ -93,7 +94,7 @@ Lấy host key bằng `ssh-keyscan -p <port> <host>` và xác minh fingerprint q
 
 Các thông tin kết nối server được lưu dưới dạng **Secrets** để GitHub che giá trị trong log và giới hạn việc đọc. `VITE_GOOGLE_CLIENT_ID` là public client ID được nhúng vào frontend lúc build, nên để ở Variables là phù hợp; không đặt API key Gemini hay bí mật backend ở Variables.
 
-Đặt packages của GHCR ở chế độ **Public** để server pull image không cần credential. Nếu muốn package private, đăng nhập GHCR trên server một lần bằng PAT có `read:packages`; không truyền PAT trong workflow.
+Workflow dùng `GITHUB_TOKEN` của job deploy để pull hai package `ctu-chatbot-backend` và `ctu-chatbot-llm-proxy`. Hai package cần cấp quyền đọc cho repository chạy workflow. Cấu hình registry tạm trên server được xóa sau khi pull. Nếu pull thủ công từ package private, đăng nhập GHCR trên server bằng PAT có `read:packages`.
 
 > Secret hóa IP chỉ giúp không phơi bày cấu hình trong repo/log; không phải biện pháp chống DDoS. Nếu server có public IP thì IP có thể bị tìm ra qua DNS, lịch sử DNS hoặc các nguồn khác. Dùng Cloudflare/proxy chống DDoS cho web, chỉ mở cổng 80/443 cho proxy, giới hạn SSH theo IP/VPN nếu làm được, và không mở port backend/Postgres. Không allowlist IP của GitHub-hosted runner vì dải IP thay đổi rộng.
 
@@ -110,8 +111,7 @@ IMAGE_OWNER=phanminhtai23
 IMAGE_NAME=ctu-chatbot
 DATABASE_URL=postgresql://ctu:<mật-khẩu-url-encoded>@db:5432/ctu_chatbot
 LLM_MODEL=gemini-3.5-flash-lite
-GEMINI_API_KEY_1=<key>
-GEMINI_API_KEY_2=<key-khác-nếu-có>
+PROXY_LLM_KEY=<token-trùng-với-proxy>
 GOOGLE_CLIENT_ID=<client-id>.apps.googleusercontent.com
 ADMIN_EMAILS=admin@ctu.edu.vn
 ALLOWED_EMAIL_DOMAINS=["ctu.edu.vn","edu.ctu.vn"]
@@ -119,10 +119,13 @@ CHAT_RATE_LIMIT=10/5m,40/1d
 CHAT_MAX_CONCURRENT=4
 ```
 
-Đặt `IMAGE_OWNER` và `IMAGE_NAME` đúng owner/repository GHCR (giá trị trên đúng cho repo này); workflow sẽ truyền tag commit cụ thể khi deploy. Password trong `DATABASE_URL` phải percent-encode nếu có ký tự đặc biệt. Tạo `SECRET_KEY` bằng `python -c "import secrets; print(secrets.token_urlsafe(64))"`. Có thể thêm `GEMINI_API_KEY_3`, `_4`, ... không giới hạn số thứ tự. Thêm Cloudinary variables nếu bật upload ảnh/PDF.
+Đặt `IMAGE_OWNER` và `IMAGE_NAME` đúng owner/repository GHCR (giá trị trên đúng cho repo này); workflow sẽ truyền tag commit cụ thể khi deploy. Password trong `DATABASE_URL` phải percent-encode nếu có ký tự đặc biệt. Tạo `SECRET_KEY` bằng `python -c "import secrets; print(secrets.token_urlsafe(64))"`. Thêm Cloudinary variables nếu bật upload ảnh/PDF.
+
+Đặt file cấu hình proxy tại `/home/opc/projects/ctu-chatbot/api-key-round-robin/.env` theo [mẫu cấu hình](api-key-round-robin/.env.example). Dùng cùng giá trị `PROXY_LLM_KEY` với backend. Đăng ký các model mà backend dùng cho chat, embedding và phân loại nếu có `DECISION_MODEL`. Nếu file mới chưa có, script deploy sẽ sao chép cấu hình cũ từ `/home/opc/projects/api-key-round-robin/.env` khi tìm thấy trên server.
 
 ### 3.4. Chạy lần đầu và cập nhật
-- Push vào `main` chạy lint/build FE và test BE offline. Sau khi kiểm tra qua, Actions publish image backend ARM64 theo commit SHA. Job deploy gửi Compose, file frontend và cấu hình Nginx qua SSH, rồi chạy `ops/deploy-host.sh`.
+- Push vào `main` chạy lint/build FE, test BE offline và test LLM proxy. Sau khi kiểm tra qua, Actions publish hai image ARM64 theo cùng commit SHA. Job deploy gửi Compose, file frontend và cấu hình Nginx qua SSH, rồi chạy `ops/deploy-host.sh`.
+- Script deploy khởi động `llm-proxy`, kiểm tra xác thực và model từ cấu hình backend, rồi cập nhật backend và frontend. Nếu triển khai lỗi, script khôi phục các container backend và proxy của bản trước khi có.
 - Migration Alembic tự chạy khi BE container khởi động; bảng checkpoint LangGraph được tạo khi app khởi động.
 - Deploy đóng gói nội dung Git trong `vector-docs/` vào image nhưng **không tự vector hóa tài liệu mới**. Sau deploy, admin vào `/admin/documents` và bấm **Sync catalog vào vector DB**; nút này chỉ đọc các `clean.md` đã commit và cập nhật Chroma.
 - Chạy thủ công tại **Actions → CI and ARM64 deployment → Run workflow** trên branch `main`.
@@ -132,7 +135,7 @@ Lệnh vận hành trên server:
 ```bash
 cd /home/opc/projects/ctu-chatbot
 docker compose --env-file ctu-chatbot-be/.env -f docker-compose.prod.yml ps
-docker compose --env-file ctu-chatbot-be/.env -f docker-compose.prod.yml logs -f backend
+docker compose --env-file ctu-chatbot-be/.env -f docker-compose.prod.yml logs -f backend llm-proxy
 docker compose --env-file ctu-chatbot-be/.env -f docker-compose.prod.yml pull
 docker compose --env-file ctu-chatbot-be/.env -f docker-compose.prod.yml up -d
 ```
@@ -149,7 +152,7 @@ Các biến backend nằm trong `/home/opc/projects/ctu-chatbot/ctu-chatbot-be/.
 | `SECRET_KEY` | **Bắt buộc đổi** thành chuỗi ngẫu nhiên dài: `python -c "import secrets; print(secrets.token_urlsafe(64))"`. Đổi key này sẽ làm mọi người phải đăng nhập lại. |
 | `DATABASE_URL` | Kết nối Postgres trong Compose qua hostname `db`, ví dụ `postgresql://ctu:<password>@db:5432/ctu_chatbot`. |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Tạo role/database trong Postgres container ở lần chạy đầu. |
-| `GEMINI_API_KEY`, `GEMINI_API_KEY_N` | Key Gemini; `N` là số thứ tự dương bất kỳ, không giới hạn. Cần ít nhất 1 key. |
+| `PROXY_LLM_KEY` | Token trùng với proxy. Compose đặt `PROXY_LLM_URL=http://llm-proxy:8001` trong container backend. |
 | `LLM_MODEL` | Mặc định `gemini-3.5-flash-lite`. |
 | `GOOGLE_CLIENT_ID` | Client ID ở 2.2. Để trống thì tắt đăng nhập Google. |
 | `ADMIN_EMAILS` | Email quản trị viên, cách nhau bằng dấu phẩy. Đăng nhập bằng email này là có quyền admin (kể cả ngoài tên miền được phép). |
@@ -175,8 +178,7 @@ POSTGRES_PASSWORD=<mật-khẩu-mạnh>
 POSTGRES_DB=ctu_chatbot
 DATABASE_URL=postgresql://ctu:<mật-khẩu-url-encoded>@db:5432/ctu_chatbot
 LLM_MODEL=gemini-3.5-flash-lite
-GEMINI_API_KEY_1=<key>
-GEMINI_API_KEY_2=<key>
+PROXY_LLM_KEY=<token-trùng-với-proxy>
 GOOGLE_CLIENT_ID=<client id>.apps.googleusercontent.com
 ADMIN_EMAILS=admin@ctu.edu.vn
 CHAT_RATE_LIMIT=10/5m,40/1d

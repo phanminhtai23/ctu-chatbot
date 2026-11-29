@@ -47,8 +47,8 @@ def retriever(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def graph(retriever):
-    if not settings.gemini_api_keys:
-        pytest.skip("chưa có GEMINI_API_KEY_* trong .env")
+    if not settings.proxy_llm_key:
+        pytest.skip("chưa có PROXY_LLM_KEY trong .env")
     llm = ThrottledLLM(GeminiClient.from_settings())  # đúng lớp client dùng ở production
     return build_chat_graph(llm, InMemorySaver(), retriever)
 

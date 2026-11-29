@@ -88,6 +88,19 @@ def test_regulation_question_keeps_rag_and_calculator_without_web(monkeypatch):
     assert "web_search" not in llm.tool_names[0]
 
 
+def test_decision_model_only_classifies_the_question(monkeypatch):
+    monkeypatch.setattr(scope, "quick_route", lambda *_: None)
+    monkeypatch.setattr(route_catalog, "load_config", lambda: route_catalog.DEFAULT_CONFIG)
+    llm = RoutedLLM(scope.REGULATION)
+    decision = RoutedLLM(scope.OFFTOPIC)
+    graph = build_chat_graph(llm, InMemorySaver(), Retriever([]), decision_llm=decision)
+    result = graph.invoke({"messages": [HumanMessage("Viết một bài thơ")]}, {"configurable": {"thread_id": "decision"}})
+    reply = result["messages"][-1]
+    assert reply.additional_kwargs["route"] == scope.OFFTOPIC
+    assert reply.content == "Học phí 500.000đ/tín chỉ [1]."
+    assert len(llm.systems) == 1 and decision.systems == []
+
+
 def test_offtopic_question_gets_no_tools_and_no_context(monkeypatch):
     llm = RoutedLLM(scope.OFFTOPIC)
     reply, session, _ = _run(llm, monkeypatch, text="Viết bài thơ về mùa thu")

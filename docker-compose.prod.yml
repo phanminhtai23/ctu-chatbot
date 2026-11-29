@@ -15,6 +15,26 @@ services:
       retries: 20
       start_period: 10s
 
+  llm-proxy:
+    image: ghcr.io/${IMAGE_OWNER:?Set IMAGE_OWNER}/${IMAGE_NAME:-ctu-chatbot}-llm-proxy:${LLM_PROXY_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    env_file:
+      - ./api-key-round-robin/.env
+    environment:
+      ENV: prod
+      HOST: "0.0.0.0"
+      PORT: "8001"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
   backend:
     image: ghcr.io/${IMAGE_OWNER:?Set IMAGE_OWNER}/${IMAGE_NAME:-ctu-chatbot}-backend:${IMAGE_TAG:-latest}
     restart: unless-stopped
@@ -23,6 +43,8 @@ services:
     env_file:
       - ./ctu-chatbot-be/.env
     environment:
+      ENV: prod
+      PROXY_LLM_URL: http://llm-proxy:8001
       RAG_SOURCE_PATH: /vector-docs/documents/qd3266/current/clean.md
       VECTOR_DOCS_DIR: /vector-docs
       CHROMA_PATH: /app/chroma_db
@@ -37,6 +59,8 @@ services:
       - donate_data:/app/data/donate
     depends_on:
       db:
+        condition: service_healthy
+      llm-proxy:
         condition: service_healthy
     healthcheck:
       test:

@@ -57,8 +57,8 @@ def retriever(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def llm():
-    if not settings.gemini_api_keys:
-        pytest.skip("chưa có GEMINI_API_KEY_* trong .env")
+    if not settings.proxy_llm_key:
+        pytest.skip("chưa có PROXY_LLM_KEY trong .env")
     return ThrottledLLM(GeminiClient.from_settings(), min_interval=4.0)
 
 

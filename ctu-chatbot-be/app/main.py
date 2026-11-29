@@ -11,6 +11,7 @@ from app.api.v1 import api_router
 from app.core.config import settings
 from app.services.chat.graph import build_chat_graph
 from app.services.llm.gemini import GeminiClient
+from app.services.llm.proxy import log_proxy_routes
 from app.services.ingest import storage
 from app.services.ingest.manager import JobManager
 from app.services.ingest.catalog import DocumentCatalog
@@ -67,11 +68,12 @@ async def lifespan(app: FastAPI):
     checkpointer = PostgresSaver(pool)
     checkpointer.setup()  # tạo bảng checkpoint nếu chưa có (chạy an toàn nhiều lần)
 
+    log_proxy_routes()
     retriever = build_retriever()
     app.state.retriever = retriever  # trang quản trị kiến thức bổ sung dùng chung kho vector này
     llm = GeminiClient.from_settings()
     app.state.llm = llm  # trang quản trị nhờ LLM viết lại prompt phân loại
-    app.state.chat_graph = build_chat_graph(llm, checkpointer, retriever)
+    app.state.chat_graph = build_chat_graph(llm, checkpointer, retriever, decision_llm=GeminiClient.for_decisions())
     app.state.ingest_manager = JobManager(retriever, GeminiVision.from_settings, GeminiEmbedder.from_settings)
     app.state.document_catalog = DocumentCatalog(GeminiVision.from_settings, GeminiEmbedder.from_settings)
     try:

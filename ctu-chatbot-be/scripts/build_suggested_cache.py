@@ -107,10 +107,13 @@ class ThrottledLLM:
 
 
 def main() -> None:
-    if not settings.gemini_api_keys:
-        raise SystemExit("Chưa có GEMINI_API_KEY_* trong .env")
+    if not settings.proxy_llm_key:
+        raise SystemExit("Chưa có PROXY_LLM_KEY trong .env")
     store = VectorStore(GeminiEmbedder.from_settings(), path=default_chroma_path())
-    graph = build_chat_graph(ThrottledLLM(GeminiClient.from_settings(), MIN_LLM_INTERVAL), InMemorySaver(), Retriever(store))
+    llm = ThrottledLLM(GeminiClient.from_settings(), MIN_LLM_INTERVAL)
+    decision = GeminiClient.for_decisions()
+    decision_llm = ThrottledLLM(decision, MIN_LLM_INTERVAL) if isinstance(decision, GeminiClient) else decision
+    graph = build_chat_graph(llm, InMemorySaver(), Retriever(store), decision_llm=decision_llm)
 
     # Mặc định giữ lại các câu ĐÃ có trong file (cùng id và cùng câu hỏi) để khỏi tốn LLM; `--force` = sinh lại tất cả.
     existing = {}

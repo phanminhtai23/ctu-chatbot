@@ -2,6 +2,8 @@
 
 Tài liệu mô tả luồng gửi tin hiện tại. Code chính: `app/api/v1/conversations.py` (quyền truy cập, lọc trước, hàng đợi và stream), `app/services/chat/graph.py` (LangGraph), `app/services/chat/route_catalog.py` (cấu hình tuyến), `app/services/chat/scope.py` (phân loại), `app/services/rag/` (truy xuất tài liệu).
 
+Backend gọi Gemini qua [Gemini Key Proxy](../api-key-round-robin/README.md#kết-nối-ctu-chatbot) trong cùng repo. Cấu hình `PROXY_LLM_URL` và `PROXY_LLM_KEY` trong `.env` của backend khi chạy local. Compose production dùng địa chỉ nội bộ `http://llm-proxy:8001`. Khi khởi động, backend gọi `GET /routes` và ghi log INFO ở cả dev và prod với tổng số route, model, model mặc định và số key. Backend ghi WARNING nếu kết nối thất bại hoặc thiếu model cần dùng.
+
 ## 1. Từ request đến câu trả lời
 
 ```mermaid
@@ -98,12 +100,12 @@ Các tuyến loại document dùng tài liệu đã truy xuất. Riêng regulati
 
 ## 3. Ý nghĩa các loại tuyến
 
-| Loại tuyến | Prompt / dữ liệu | Công cụ |
-|---|---|---|
-| `document` | Dùng collection ChromaDB được cấu hình cho node. `regulation` dùng prompt quy chế và có thêm xử lý GPA/kiến thức bổ sung. | `calculate`, `compare_numbers` cho regulation nếu model hỗ trợ |
-| `web` | Bỏ ngữ cảnh tài liệu, tìm thông tin web theo prompt tuyến | `web_search` nếu model hỗ trợ |
-| `smalltalk` | Trả lời xã giao bằng LLM nếu request không được lớp API trả lời có sẵn | Không |
-| `offtopic` | Từ chối lịch sự theo prompt tuyến | Không |
+| Loại tuyến  | Prompt / dữ liệu                                                                                                          | Công cụ                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `document`  | Dùng collection ChromaDB được cấu hình cho node. `regulation` dùng prompt quy chế và có thêm xử lý GPA/kiến thức bổ sung. | `calculate`, `compare_numbers` cho regulation nếu model hỗ trợ |
+| `web`       | Bỏ ngữ cảnh tài liệu, tìm thông tin web theo prompt tuyến                                                                 | `web_search` nếu model hỗ trợ                                  |
+| `smalltalk` | Trả lời xã giao bằng LLM nếu request không được lớp API trả lời có sẵn                                                    | Không                                                          |
+| `offtopic`  | Từ chối lịch sự theo prompt tuyến                                                                                         | Không                                                          |
 
 ID tuyến có thể được quản trị viên cấu hình; `regulation`, `external`, `offtopic`, `smalltalk` là các ID mặc định, không phải danh sách cố định của graph.
 
@@ -114,3 +116,5 @@ ID tuyến có thể được quản trị viên cấu hình; `regulation`, `ext
 - Nếu không khớp toàn bộ tin nhắn (hoặc có attachment), tin đi qua graph. Router có thể chọn tuyến `smalltalk`, trường hợp này vẫn gọi LLM.
 
 Code triển khai: `app/api/v1/conversations.py`, `app/services/chat/graph.py`, `app/services/chat/route_catalog.py`, `app/services/chat/scope.py`.
+
+.\venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000

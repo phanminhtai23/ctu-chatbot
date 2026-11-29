@@ -1,5 +1,6 @@
 """Công cụ máy tính / so sánh số và vòng lặp gọi công cụ của đồ thị chat."""
 
+import logging
 import uuid
 from fractions import Fraction
 
@@ -7,6 +8,7 @@ import pytest
 from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
+from app.core.config import settings
 from app.services.chat.graph import build_chat_graph
 from app.services.chat.tooling import MAX_TOOL_ROUNDS, stream_with_tools
 from app.services.tools.calculator import (
@@ -295,7 +297,10 @@ def test_graph_does_not_restart_the_tool_loop_when_final_summary_is_empty():
 # =====================================================================================================
 
 
-def test_graph_uses_the_tool_loop_for_clients_that_support_tools_and_logs_calls():
+@pytest.mark.parametrize("env", ["dev", "prod"])
+def test_graph_uses_the_tool_loop_for_clients_that_support_tools_and_logs_calls(env, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "env", env)
+    caplog.set_level(logging.INFO, logger="app.chat")
     llm = ToolLLM()
     graph = build_chat_graph(llm, InMemorySaver())
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
@@ -304,6 +309,8 @@ def test_graph_uses_the_tool_loop_for_clients_that_support_tools_and_logs_calls(
     assert "2,1667" in reply.content
     assert reply.additional_kwargs["tools"][0]["name"] == "calculate"
     assert "CÔNG CỤ" in str(llm.seen[0][0].content)  # prompt hệ thống dặn phải dùng công cụ
+    for diagnostic in ("Tuyến câu hỏi: regulation", "Thời gian chạy công cụ: tool=calculate", "Thời gian lượt chat (giây)"):
+        assert (diagnostic in caplog.text) == (env == "dev")
 
 
 def test_graph_still_works_with_clients_without_tool_support():

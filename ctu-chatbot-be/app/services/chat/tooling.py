@@ -1,18 +1,18 @@
-"""Vòng lặp gọi công cụ (tính toán, so sánh số) cho đồ thị chat.
-
-Model được gắn sẵn công cụ ngay từ lần gọi đầu tiên và vẫn stream chữ bình thường nếu không cần tới công cụ
-(không tốn thêm lần gọi). Nếu model yêu cầu gọi công cụ, ta chạy công cụ, đưa kết quả lại cho model rồi để nó
-viết tiếp câu trả lời. LLM nhỏ tự tính nhẩm/so sánh hay sai ở các mốc "đúng bằng ngưỡng"; công cụ thì không.
-"""
+"""Công cụ cho đồ thị chat, qua AFC của Gemini hoặc vòng gọi thủ công dự phòng."""
 
 import json
 import logging
 import uuid
 from collections.abc import Iterator, Sequence
+from functools import wraps
+from time import perf_counter
 
 from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
+from app.core.config import settings
 from app.services.chat.text import message_text
+from app.services.llm.diagnostics import current_turn, llm_step
+from app.services.llm.gemini import LLMError, LLMUnavailable
 from app.services.tools.calculator import CALCULATOR_TOOLS
 
 logger = logging.getLogger("app.chat")
@@ -30,11 +30,40 @@ def _run_tool(by_name: dict, name: str, args: dict) -> str:
     tool = by_name.get(name)
     if tool is None:
         return f"LỖI: không có công cụ tên {name!r}."
+    started = perf_counter() if settings.env == "dev" else None
     try:
         return str(tool.invoke(args))
     except Exception as exc:  # noqa: BLE001 - lỗi công cụ được báo lại cho model, không làm hỏng lượt chat
         logger.warning("Công cụ %s lỗi: %s", name, exc)
         return f"LỖI khi gọi công cụ {name}: {exc}"
+    finally:
+        if started is not None:
+            duration_ms = (perf_counter() - started) * 1000
+            turn = current_turn()
+            correlation = f" turn={turn.id} after_call={turn.calls}" if turn is not None else ""
+            logger.info("Thời gian chạy công cụ: tool=%s duration_ms=%.3f%s", name, duration_ms, correlation)
+
+
+def _afc_function(tool, run_tool):
+    @wraps(tool.func)
+    def wrapped(**args):
+        return run_tool(tool.name, args)
+
+    # SDK đọc chữ ký Python để khai báo schema. web_search dùng tên tool thay vì tên hàm search.
+    wrapped.__name__ = tool.name
+    wrapped.__doc__ = tool.description
+    return wrapped
+
+
+def _final_messages(messages: Sequence[BaseMessage], results: Sequence[dict]) -> list[BaseMessage]:
+    final_messages = list(messages)
+    instruction = _FINAL_INSTRUCTION
+    if final_messages and isinstance(final_messages[0], SystemMessage):
+        instruction = f"{message_text(final_messages.pop(0))}\n\n{instruction}"
+    final_messages.insert(0, SystemMessage(content=instruction))
+    data = json.dumps(results, ensure_ascii=False)
+    final_messages.append(HumanMessage(content=f"Dữ liệu từ công cụ đã chạy:\n{data}"))
+    return final_messages
 
 
 def stream_with_tools(
@@ -46,17 +75,50 @@ def stream_with_tools(
 ) -> Iterator[AIMessageChunk]:
     """Giới hạn lượt công cụ và tổng hợp một lần nếu model chưa có câu trả lời."""
     by_name = {t.name: t for t in tools}
-    conversation = list(messages)
     results: dict[tuple[str, str], dict] = {}
-    for _ in range(max_rounds):
+    turn = current_turn()
+
+    def run_tool(name: str, args: dict) -> str:
+        key = (name, json.dumps(args, sort_keys=True))
+        if key not in results:
+            results[key] = {"name": name, "args": args, "result": _run_tool(by_name, name, args)}
+            if tool_log is not None:
+                tool_log.append(results[key])
+        return results[key]["result"]
+
+    def stream_summary() -> Iterator[AIMessageChunk]:
+        with llm_step(turn, "tong_hop_tool"):
+            yield from llm.stream(_final_messages(messages, list(results.values())))
+
+    stream_afc = getattr(llm, "stream_afc", None)
+    if stream_afc is not None and max_rounds >= 2 and all(callable(getattr(tool, "func", None)) for tool in tools):
+        has_text = False
+        try:
+            # Giữ một request trong ngân sách cũ để tổng hợp nếu SDK chỉ trả tool call ở lượt cuối.
+            for chunk in stream_afc(messages, [_afc_function(tool, run_tool) for tool in tools], max_rounds, lambda: len(results)):
+                has_text = has_text or bool(message_text(chunk).strip())
+                yield chunk
+        except (LLMError, LLMUnavailable):
+            if has_text or not results:
+                raise
+            yield from stream_summary()
+            return
+        else:
+            if not has_text and results:
+                yield from stream_summary()
+            return
+
+    conversation = list(messages)
+    for round_number in range(1, max_rounds + 1):
         aggregate: AIMessageChunk | None = None
         has_text = False
-        for chunk in llm.stream(conversation, tools=list(tools)):
-            aggregate = chunk if aggregate is None else aggregate + chunk
-            text = message_text(chunk)
-            has_text = has_text or bool(text.strip())
-            if text:
-                yield chunk
+        with llm_step(turn, "tra_loi", round_number=round_number):
+            for chunk in llm.stream(conversation, tools=list(tools)):
+                aggregate = chunk if aggregate is None else aggregate + chunk
+                text = message_text(chunk)
+                has_text = has_text or bool(text.strip())
+                if text:
+                    yield chunk
         calls = list(getattr(aggregate, "tool_calls", None) or [])
         if not calls:
             if has_text or not results:
@@ -74,13 +136,8 @@ def stream_with_tools(
                     args = {}
             if not isinstance(args, dict):
                 args = {}
-            key = (name, json.dumps(args, sort_keys=True))
-            if key not in results:
-                results[key] = {"name": name, "args": args, "result": _run_tool(by_name, name, args)}
-                if tool_log is not None:
-                    tool_log.append(results[key])
             conversation.append(
-                ToolMessage(content=results[key]["result"], tool_call_id=call.get("id") or str(uuid.uuid4()), name=name)
+                ToolMessage(content=run_tool(name, args), tool_call_id=call.get("id") or str(uuid.uuid4()), name=name)
             )
         if len(results) == previous_result_count:
             logger.info("Model lặp lại yêu cầu công cụ; chuyển sang tổng hợp")
@@ -89,13 +146,4 @@ def stream_with_tools(
         logger.info("Đã dùng đủ %d lượt công cụ; chuyển sang tổng hợp", max_rounds)
 
     if results:
-        final_messages = list(messages)
-        if final_messages and isinstance(final_messages[0], SystemMessage):
-            original = message_text(final_messages.pop(0))
-            instruction = f"{original}\n\n{_FINAL_INSTRUCTION}"
-        else:
-            instruction = _FINAL_INSTRUCTION
-        final_messages.insert(0, SystemMessage(content=instruction))
-        data = json.dumps(list(results.values()), ensure_ascii=False)
-        final_messages.append(HumanMessage(content=f"Dữ liệu từ công cụ đã chạy:\n{data}"))
-        yield from llm.stream(final_messages)
+        yield from stream_summary()

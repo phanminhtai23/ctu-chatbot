@@ -109,7 +109,7 @@ class JobManager:
                 logger.exception("Không chạy được quy trình nạp tài liệu")
                 job.status, job.finished_at = "failed", now_iso()
                 first = job.steps[0]
-                first.status, first.error = "failed", "Không khởi động được (thiếu API key Gemini?)"
+                first.status, first.error = "failed", "Không khởi động được Gemini qua LLM proxy"
                 for step in job.steps[1:]:
                     step.status = "skipped"
                 self._save(job)

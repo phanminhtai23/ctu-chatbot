@@ -1,7 +1,3 @@
-import os
-import re
-
-from dotenv import dotenv_values
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -15,22 +11,13 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(default=20, ge=0)
     deepseek_api_key: str = ""
 
-    # LLM (Gemini). Điền GEMINI_API_KEY hoặc GEMINI_API_KEY_N (không giới hạn N) trong .env.
+    # LLM (Gemini) đi qua api-key-round-robin.
+    proxy_llm_url: str = "http://127.0.0.1:8001"
+    proxy_llm_key: str = Field(default="", repr=False)
+    proxy_llm_ingest_route: str = "/gemini"
     llm_model: str = "gemini-3.5-flash-lite"
-    gemini_quota_rpm_per_project: int = Field(default=15, ge=0)  # cũng dùng làm trần phút mỗi key của hàng chờ chat
-    gemini_quota_rpd_per_project: int = Field(default=500, ge=0)
-    gemini_api_key: str = ""  # key đơn (tuỳ chọn, được tính như key đầu tiên)
-    gemini_api_key_1: str = ""
-    gemini_api_key_2: str = ""
-    gemini_api_key_3: str = ""
-    gemini_api_key_4: str = ""
-    gemini_api_key_5: str = ""
-    gemini_api_key_6: str = ""
-    gemini_api_key_7: str = ""
-    gemini_api_key_8: str = ""
-    gemini_api_key_9: str = ""
+    decision_model: str = ""
     llm_timeout_seconds: float = 60
-    llm_key_cooldown_seconds: int = 60  # key bị 429 thì nghỉ chừng này giây (nếu Gemini không báo thời gian chờ)
     chat_history_window: int = 30  # số tin nhắn gần nhất gửi cho LLM; toàn bộ lịch sử vẫn nằm trong checkpoint
 
     # Giới hạn chat theo từng user, MỘT biến duy nhất: "<số tin>/<khoảng thời gian>" với đơn vị s (giây), m (phút), h (giờ), d (ngày).
@@ -39,7 +26,6 @@ class Settings(BaseSettings):
 
     # RAG: văn bản quy chế -> chunk theo Điều -> embedding Gemini -> ChromaDB (nhúng, không cần server).
     embedding_model: str = "models/gemini-embedding-2"
-    embedding_model_api_key: str = ""  # rỗng thì dùng key Gemini đầu tiên
     embedding_dim: int = 768
     rag_source_path: str = ""  # rỗng = vector-docs/documents/qd3266/current/clean.md
     chroma_path: str = "chroma_db"  # tương đối so với thư mục ctu-chatbot-be
@@ -123,30 +109,5 @@ class Settings(BaseSettings):
     @property
     def cloudinary_configured(self) -> bool:
         return bool(self.cloudinary_cloud_name and self.cloudinary_api_key and self.cloudinary_api_secret)
-
-    @property
-    def gemini_api_keys(self) -> list[str]:
-        """Các key đã điền theo thứ tự số, từ .env hoặc environment."""
-        numbered: dict[int, str] = {
-            i: getattr(self, f"gemini_api_key_{i}")
-            for i in range(1, 10)
-            if getattr(self, f"gemini_api_key_{i}")
-        }
-        pattern = re.compile(r"^gemini_api_key_(\d+)$", re.IGNORECASE)
-        env_file = self.model_config.get("env_file")
-        env_files = [env_file] if isinstance(env_file, str) else env_file or []
-        for path in env_files:
-            for name, value in dotenv_values(path).items():
-                match = pattern.match(name)
-                if match and value:
-                    numbered.setdefault(int(match.group(1)), value)
-        for name, value in os.environ.items():
-            match = pattern.match(name)
-            if match and value.strip():
-                numbered[int(match.group(1))] = value
-
-        candidates = [self.gemini_api_key, *(numbered[i] for i in sorted(numbered))]
-        return list(dict.fromkeys(k.strip() for k in candidates if k and k.strip()))
-
 
 settings = Settings()

@@ -1,204 +1,227 @@
-import logging
-import math
 import re
-from collections.abc import Iterator, Sequence
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
+from functools import cached_property
 
+import httpx
+from google.genai import types
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.core.config import settings
-from app.services.llm.key_pool import REQUEST_WINDOW_SECONDS, GeminiKeyQueue
+from app.services.llm.diagnostics import GeminiRequestTiming, current_step
+from app.services.llm.proxy import proxy_error, proxy_url
 
-logger = logging.getLogger("app.llm")
-
-INVALID_KEY_COOLDOWN = 3600  # key sai/bị thu hồi: bỏ qua 1 giờ rồi thử lại (phòng khi bạn vừa sửa key)
-DAILY_QUOTA_MAX_COOLDOWN = 24 * 60 * 60
 FIXED_SAMPLING_MODELS = {"gemini-3.5-flash-lite", "gemini-3.6-flash"}
+DISABLE_AFC = {"disable": True}
+_request_context: ContextVar[tuple[GeminiRequestTiming | None, Callable[[], None] | None] | None] = ContextVar(
+    "proxy_llm_request", default=None,
+)
 
 
 class LLMNotConfigured(Exception):
-    """Chưa điền key Gemini nào trong .env."""
+    """The LLM proxy credentials are missing."""
 
 
 class LLMUnavailable(Exception):
-    """Mọi key đều đang hết hạn mức / không dùng được."""
+    """The proxy has no available key for this model."""
 
     def __init__(self, retry_after: int):
-        super().__init__("All LLM API keys are rate limited")
+        super().__init__("No LLM proxy key is available for this model")
         self.retry_after = retry_after
 
 
 class LLMError(Exception):
-    """Lỗi từ Gemini không phải do key (yêu cầu không hợp lệ, model không tồn tại, bị chặn nội dung...)."""
+    """The LLM proxy request failed."""
 
 
-def _error_text(exc: BaseException) -> str:
-    parts: list[str] = []
-    seen: set[int] = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        parts.append(f"{type(exc).__name__}: {exc}")
-        exc = exc.__cause__ or exc.__context__  # type: ignore[assignment]
-    return " | ".join(parts)
+class _AFCNoProgress(Exception):
+    """Stop the SDK before it resends a tool result already in the conversation."""
 
 
-def _status_code(exc: BaseException) -> int | None:
-    seen: set[int] = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        for attr in ("code", "status_code"):
-            value = getattr(exc, attr, None)
-            if isinstance(value, int):
-                return value
-        exc = exc.__cause__ or exc.__context__  # type: ignore[assignment]
-    return None
+def _request_hook(request: httpx.Request) -> None:
+    context = _request_context.get()
+    if context is None or request.method != "POST":
+        return
+    timing, before_request = context
+    if before_request is not None and request.url.path.endswith(":streamGenerateContent"):
+        before_request()
+    if timing is not None:
+        timing.start()
+        request.extensions["ctu_gemini_timing"] = timing
 
 
-def classify_error(exc: BaseException) -> str:
-    """Phân loại lỗi để biết có nên đổi key không: 'rate_limited' | 'invalid_key' | 'other'."""
-    text = _error_text(exc).lower()
-    code = _status_code(exc)
-    if code == 429 or "resource_exhausted" in text or "quota" in text or "rate limit" in text:
-        return "rate_limited"
-    if (
-        "api_key_invalid" in text
-        or "api key not valid" in text
-        or "api key expired" in text
-        or code in (401, 403)
-        or "permission_denied" in text
-    ):
-        return "invalid_key"
-    return "other"
+def _response_hook(response: httpx.Response) -> None:
+    timing = response.request.extensions.pop("ctu_gemini_timing", None)
+    if timing is not None:
+        timing.response(response)
 
 
-def _daily_quota_cooldown(now: datetime | None = None) -> int:
-    """Chờ tới lần reset quota ngày tiếp theo (00:00 giờ Pacific)."""
-    pacific = ZoneInfo("America/Los_Angeles")
-    current = (now or datetime.now(pacific)).astimezone(pacific)
-    next_reset = (current + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    return max(1, math.ceil(next_reset.timestamp() - current.timestamp()))
+@contextmanager
+def _trace_requests(mode: str, before_request: Callable[[], None] | None = None):
+    step = current_step.get() if settings.env == "dev" else None
+    timing = GeminiRequestTiming(step, mode) if step is not None else None
+
+    def call(operation):
+        # Iterators may be resumed on another thread, so bind the hooks only for each SDK call.
+        token = _request_context.set((timing, before_request))
+        try:
+            return operation()
+        finally:
+            _request_context.reset(token)
+
+    try:
+        yield call
+    except _AFCNoProgress:
+        raise
+    except BaseException as exc:
+        if timing is not None:
+            timing.finish(exc)
+        raise
+    finally:
+        if timing is not None:
+            timing.finish()
 
 
-def retry_delay_seconds(exc: BaseException, default: int) -> int:
-    """Ưu tiên retryDelay của Gemini, nếu thiếu thì ước lượng theo cửa sổ quota."""
-    text = _error_text(exc)
-    match = re.search(r"retry(?:delay)?\W{1,6}(?:in\s+)?(\d+(?:\.\d+)?)\s*s", text, flags=re.IGNORECASE)
-    if match:
-        return max(1, min(DAILY_QUOTA_MAX_COOLDOWN, int(float(match.group(1))) + 1))
-    metric = re.sub(r"[^a-z0-9]", "", text.lower())
-    if "perday" in metric:
-        return _daily_quota_cooldown()
-    if "perhour" in metric:
-        return 60 * 60
-    if "perminute" in metric:
-        return 60
-    if "persecond" in metric:
-        return 1
-    return default
+def _translate_error(exc: Exception) -> Exception:
+    status, delay = proxy_error(exc)
+    if status == 429:
+        return LLMUnavailable(retry_after=delay or 60)
+    if status == 401:
+        return LLMNotConfigured("The LLM proxy rejected PROXY_LLM_KEY")
+    return LLMError(f"Gemini proxy request failed (HTTP {status})" if status else "Gemini proxy request failed")
+
+
+class DecisionClient:
+    def __init__(self, token: str, model: str, timeout: float):
+        self._token = token
+        self._model = model
+        self._timeout = timeout
+        self._url = proxy_url("gemini/decision")
+
+    def choose(self, text: str, instructions: str, criteria: dict[str, str]) -> str:
+        if not self._token:
+            raise LLMNotConfigured("Set PROXY_LLM_KEY to connect to the LLM proxy")
+        payload = {
+            "model": self._model,
+            "input": text,
+            "questions": {"route": {"type": "choice", "instructions": instructions, "criteria": criteria}},
+        }
+        try:
+            with httpx.Client(timeout=self._timeout, event_hooks={"request": [_request_hook], "response": [_response_hook]}) as http:
+                with _trace_requests("direct") as call:
+                    response = call(lambda: http.post(
+                        self._url, json=payload, headers={"Authorization": f"Bearer {self._token}"},
+                    ))
+                    response.raise_for_status()
+            choice = response.json()["answers"]["route"]["choice"]
+        except httpx.HTTPStatusError as exc:
+            raise LLMError(f"Gemini Decisions proxy request failed (HTTP {exc.response.status_code})") from None
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise LLMError("Gemini Decisions proxy request failed") from None
+        if not isinstance(choice, str) or choice not in criteria:
+            raise LLMError("Gemini Decisions proxy returned an invalid choice")
+        return choice
 
 
 class GeminiClient:
-    """Xoay key Gemini theo FIFO, cho nghỉ trước khi vượt quota phút."""
+    """Send LangChain messages through the independent Gemini proxy."""
 
-    def __init__(self, keys: list[str], model: str, timeout: float, cooldown: int, *, rpm: int = 15):
-        self._pool = GeminiKeyQueue(keys, rpm=rpm)
+    supports_tools = True
+
+    def __init__(self, token: str, model: str, timeout: float, base_url: str, *, temperature: float | None = 0.2):
+        self._token = token
         self._model = model
         self._timeout = timeout
-        self._cooldown = cooldown
-        self._clients: dict[int, ChatGoogleGenerativeAI] = {}
+        self._base_url = base_url
+        self._temperature = temperature
 
     @classmethod
     def from_settings(cls) -> "GeminiClient":
-        client = cls(
-            keys=settings.gemini_api_keys,
-            model=settings.llm_model,
-            timeout=settings.llm_timeout_seconds,
-            cooldown=settings.llm_key_cooldown_seconds,
-            rpm=settings.gemini_quota_rpm_per_project,
+        return cls(settings.proxy_llm_key, settings.llm_model, settings.llm_timeout_seconds, proxy_url("gemini"))
+
+    @classmethod
+    def for_decisions(cls) -> "GeminiClient | DecisionClient | None":
+        if not settings.decision_model:
+            return None
+        if settings.decision_model.removeprefix("models/") == "gemini-decision-1":
+            return DecisionClient(settings.proxy_llm_key, settings.decision_model, settings.llm_timeout_seconds)
+        return cls(
+            settings.proxy_llm_key, settings.decision_model, settings.llm_timeout_seconds,
+            proxy_url("gemini/decision"), temperature=None,
         )
-        logger.info("Gemini key queue initialized | available=%d", len(client._pool))
-        return client
 
-    def _client(self, idx: int, key: str) -> ChatGoogleGenerativeAI:
-        if idx not in self._clients:
-            model_name = re.sub(r"-\d{3}$", "", self._model.lower().rsplit("/", 1)[-1])
-            sampling = {} if model_name in FIXED_SAMPLING_MODELS else {"temperature": 0.2}
-            # max_retries=0: tự xử lý 429 bằng cách đổi key, không để langchain ngủ rồi thử lại cùng key.
-            self._clients[idx] = ChatGoogleGenerativeAI(
-                model=self._model,
-                google_api_key=key,
-                max_retries=0,
-                timeout=self._timeout,
-                **sampling,
-            )
-        return self._clients[idx]
+    @cached_property
+    def _client(self) -> ChatGoogleGenerativeAI:
+        if not self._token:
+            raise LLMNotConfigured("Set PROXY_LLM_KEY to connect to the LLM proxy")
+        name = re.sub(r"-\d{3}$", "", self._model.lower().removeprefix("models/"))
+        temperature = None if name in FIXED_SAMPLING_MODELS else self._temperature
+        return ChatGoogleGenerativeAI(
+            model=self._model, google_api_key=self._token, base_url=self._base_url,
+            vertexai=False, api_version="v1beta", timeout=self._timeout, max_retries=0,
+            client_args={"event_hooks": {"request": [_request_hook], "response": [_response_hook]}},
+            temperature=temperature,
+        )
 
-    # Báo cho đồ thị chat biết client này gọi được công cụ (xem app.services.chat.tooling).
-    supports_tools = True
+    def stream_afc(
+        self,
+        messages: Sequence[BaseMessage],
+        functions: Sequence[Callable[..., str]],
+        max_remote_calls: int,
+        result_count: Callable[[], int],
+    ) -> Iterator[AIMessageChunk]:
+        client = self._client
+        request = client._prepare_request(list(messages))
+        contents = request["contents"]
+        config = request["config"]
+        config.tools = list(functions)
+        config.automatic_function_calling = types.AutomaticFunctionCallingConfig(maximum_remote_calls=max_remote_calls)
+        config.http_options = types.HttpOptions(timeout=int(self._timeout * 1000),
+                                                retry_options=types.HttpRetryOptions(attempts=1))
+        chat = client.client.chats.create(model=request["model"], history=contents[:-1], config=config)
+        previous_count = None
 
-    def _request_keys(self) -> Iterator[tuple[int, str]]:
-        if len(self._pool) == 0:
-            raise LLMNotConfigured("No GEMINI_API_KEY_* is set")
-        tried: set[int] = set()
-        while (key := self._pool.take(tried)) is not None:
-            tried.add(key[0])
-            yield key
-        raise LLMUnavailable(retry_after=max(1, math.ceil(self._pool.seconds_until_available())))
+        def before_request() -> None:
+            nonlocal previous_count
+            count = result_count()
+            if count == previous_count:
+                raise _AFCNoProgress
+            previous_count = count
+
+        try:
+            with _trace_requests("afc", before_request) as call:
+                with closing(call(lambda: chat.send_message_stream(contents[-1].parts))) as chunks:
+                    for chunk in iter(lambda: call(lambda: next(chunks, None)), None):
+                        content = chunk.candidates[0].content if chunk.candidates else None
+                        if content:
+                            text = "".join(part.text for part in content.parts or [] if part.text and not part.thought)
+                            if text:
+                                yield AIMessageChunk(content=text)
+        except _AFCNoProgress:
+            return
+        except Exception as exc:
+            raise _translate_error(exc) from exc
 
     def stream(self, messages: Sequence[BaseMessage], tools: Sequence | None = None) -> Iterator[AIMessageChunk]:
-        """Trả lời từng đoạn. Xoay key được khi lỗi xảy ra trước đoạn đầu tiên (lúc đó chưa gửi gì cho
-        người dùng); lỗi giữa chừng thì không đổi key được nên báo LLMError."""
-        for idx, key in self._request_keys():
-            cooldown = 0
-            started = False
-            try:
-                model = self._client(idx, key)
-                if tools:
-                    model = model.bind_tools(list(tools))
-                chunks = model.stream(list(messages))
-                try:
-                    for chunk in chunks:
-                        started = True
-                        yield chunk
-                finally:
-                    close = getattr(chunks, "close", None)
-                    if close is not None:
-                        close()
-            except Exception as exc:  # noqa: BLE001
-                cooldown = self._key_cooldown(idx, exc)
-                if not started and cooldown:
-                    continue
-                raise LLMError(_error_text(exc)) from exc
-            finally:
-                self._pool.release(idx, cooldown)
-            return
-
-    def _key_cooldown(self, idx: int, exc: Exception) -> int:
-        kind = classify_error(exc)
-        if kind == "rate_limited":
-            wait = max(REQUEST_WINDOW_SECONDS, retry_delay_seconds(exc, self._cooldown))
-            logger.warning("Gemini key #%d hết hạn mức, nghỉ %ds", idx + 1, wait)
-            return wait
-        if kind == "invalid_key":
-            logger.error("Gemini key #%d bị từ chối (sai/hết hạn/không đủ quyền), bỏ qua %ds", idx + 1, INVALID_KEY_COOLDOWN)
-            return INVALID_KEY_COOLDOWN
-        logger.exception("Gemini lỗi không liên quan tới key")
-        return 0
+        model = self._client
+        if tools:
+            model = model.bind_tools(list(tools))
+        try:
+            with _trace_requests("manual" if tools else "direct") as call:
+                with closing(call(lambda: model.stream(list(messages), automatic_function_calling=DISABLE_AFC))) as chunks:
+                    yield from iter(lambda: call(lambda: next(chunks, None)), None)
+        except Exception as exc:
+            raise _translate_error(exc) from exc
 
     def invoke(self, messages: Sequence[BaseMessage]) -> AIMessage:
-        for idx, key in self._request_keys():
-            cooldown = 0
-            try:
-                reply = self._client(idx, key).invoke(list(messages))
-            except Exception as exc:  # noqa: BLE001 - phân loại rồi quyết định đổi key hay báo lỗi
-                cooldown = self._key_cooldown(idx, exc)
-                if cooldown:
-                    continue
-                raise LLMError(_error_text(exc)) from exc
-            finally:
-                self._pool.release(idx, cooldown)
-            if not isinstance(reply, AIMessage):
-                raise LLMError(f"Unexpected reply type {type(reply).__name__}")
-            return reply
+        model = self._client
+        try:
+            with _trace_requests("direct") as call:
+                reply = call(lambda: model.invoke(list(messages), automatic_function_calling=DISABLE_AFC))
+        except Exception as exc:
+            raise _translate_error(exc) from exc
+        if not isinstance(reply, AIMessage):
+            raise LLMError(f"Unexpected reply type {type(reply).__name__}")
+        return reply

@@ -14,9 +14,21 @@ site=/etc/nginx/conf.d/ctu-chatbot.conf
 locations=/etc/nginx/ctu-chatbot.locations.conf
 host=ctu-chatbot.io.vn
 env_file="$project/ctu-chatbot-be/.env"
+proxy_env_file="$project/api-key-round-robin/.env"
 image_repo="ghcr.io/${IMAGE_OWNER:?}/${IMAGE_NAME:?}-backend"
+proxy_image_repo="ghcr.io/$IMAGE_OWNER/$IMAGE_NAME-llm-proxy"
 [[ ${IMAGE_TAG:?} =~ ^[0-9a-f]{40}$ ]]
+export LLM_PROXY_IMAGE_TAG="$IMAGE_TAG"
 test -f "$env_file"
+if [[ ! -f "$proxy_env_file" ]]; then
+    legacy_proxy_env="/home/opc/projects/api-key-round-robin/.env"
+    if [[ ! -f "$legacy_proxy_env" ]]; then
+        printf 'Missing proxy configuration at %s\n' "$proxy_env_file" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$proxy_env_file")"
+    install -m 0600 "$legacy_proxy_env" "$proxy_env_file"
+fi
 
 # Keep Compose project names and volumes identical across the switch.
 compose=(docker compose --project-directory "$project" --project-name ctu-chatbot --env-file "$env_file")
@@ -28,6 +40,15 @@ old_image=
 if [[ -n "$old_backend" ]]; then
     old_image=$(docker inspect --format '{{.Config.Image}}' "$old_backend")
     [[ "$old_image" == "$image_repo":* ]]
+fi
+old_proxy_image=
+old_services=$("${old_compose[@]}" config --services)
+if grep -Fxq llm-proxy <<< "$old_services"; then
+    old_proxy=$("${old_compose[@]}" ps -q llm-proxy)
+    if [[ -n "$old_proxy" ]]; then
+        old_proxy_image=$(docker inspect --format '{{.Config.Image}}' "$old_proxy")
+        [[ "$old_proxy_image" == "$proxy_image_repo":* ]]
+    fi
 fi
 
 # The first deployment replaces the old proxy location and keeps the Certbot server blocks.
@@ -56,7 +77,7 @@ old_current=$(readlink "$web_root/current" || true)
 old_previous=$(readlink "$web_root/previous" || true)
 release=$(mktemp -d "$web_root/releases/$IMAGE_TAG.XXXXXXXX")
 link_stage=
-backend_changed=false
+stack_changed=false
 links_changed=false
 nginx_changed=false
 published=false
@@ -80,6 +101,9 @@ finish() {
     local result=$?
     trap - ERR
     set +e
+    if [[ -n "${registry_dir:-}" ]]; then
+        rm -f -- "$registry_dir/config.json"
+    fi
     if (( result != 0 )) && ! "$published"; then
         if "$links_changed"; then
             set_release_link current "$old_current"
@@ -94,11 +118,22 @@ finish() {
             fi
             sudo -n nginx -t && sudo -n systemctl reload nginx
         fi
-        if "$backend_changed" && [[ -n "$old_image" ]]; then
-            IMAGE_TAG="${old_image##*:}" "${old_compose[@]}" up -d --wait --wait-timeout 180 backend
-            for container in $(legacy_frontends); do
-                docker exec "$container" nginx -s reload
-            done
+        if "$stack_changed"; then
+            if [[ -n "$old_image" ]]; then
+                IMAGE_TAG="${old_image##*:}" LLM_PROXY_IMAGE_TAG="${old_proxy_image##*:}" \
+                    "${old_compose[@]}" up -d --wait --wait-timeout 180 backend
+                for container in $(legacy_frontends); do
+                    docker exec "$container" nginx -s reload
+                done
+            else
+                "${next_compose[@]}" rm -fs backend
+                if [[ -n "$old_proxy_image" ]]; then
+                    LLM_PROXY_IMAGE_TAG="${old_proxy_image##*:}" "${old_compose[@]}" up -d --wait --wait-timeout 60 llm-proxy
+                fi
+            fi
+            if [[ -z "$old_proxy_image" ]]; then
+                "${next_compose[@]}" rm -fs llm-proxy
+            fi
         fi
         rm -rf -- "$release"
     fi
@@ -119,18 +154,56 @@ if command -v restorecon >/dev/null; then
     sudo -n restorecon -R "$web_root"
 fi
 
+registry_docker=(docker)
+if [[ -n "${GHCR_USERNAME:-}" ]]; then
+    registry_dir="$stage/registry"
+    install -d -m 0700 "$registry_dir"
+    (
+        umask 077
+        IFS= read -r token
+        test -n "$token"
+        auth=$(printf '%s:%s' "$GHCR_USERNAME" "$token" | base64 -w 0)
+        printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$auth" > "$registry_dir/config.json"
+    )
+    registry_docker+=(--config "$registry_dir")
+fi
+
 for attempt in 1 2 3; do
-    if "${next_compose[@]}" pull backend; then
+    if "${registry_docker[@]}" pull "$image_repo:$IMAGE_TAG" &&
+       "${registry_docker[@]}" pull "$proxy_image_repo:$IMAGE_TAG"; then
         break
     fi
     if (( attempt == 3 )); then
-        echo "Backend image pull failed after $attempt attempts" >&2
+        echo "Backend or LLM proxy image pull failed after $attempt attempts" >&2
         exit 1
     fi
     sleep "$((attempt * 10))"
 done
+if [[ -n "${registry_dir:-}" ]]; then
+    rm -f -- "$registry_dir/config.json"
+fi
 
-backend_changed=true
+stack_changed=true
+"${next_compose[@]}" up -d --wait --wait-timeout 60 llm-proxy
+"${next_compose[@]}" run --rm --no-deps -T --entrypoint python backend - <<'PY'
+import httpx
+
+from app.services.llm.proxy import fetch_proxy_routes, missing_proxy_models
+
+try:
+    routes = fetch_proxy_routes()
+except httpx.HTTPStatusError as exc:
+    raise SystemExit(f"LLM proxy discovery failed with HTTP {exc.response.status_code}") from None
+except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+    raise SystemExit("Could not read LLM proxy routes") from None
+
+missing = missing_proxy_models(routes)
+if missing:
+    for path, model in missing:
+        print(f"LLM proxy model is missing: {model} on {path}", flush=True)
+    raise SystemExit(1)
+print(f"LLM proxy readiness verified ({len(routes)} routes)")
+PY
 "${next_compose[@]}" up -d --wait --wait-timeout 300 backend
 curl -fsS --max-time 10 http://127.0.0.1:8000/api/v1/health >/dev/null
 
@@ -175,7 +248,7 @@ done
 
 mv -f -- "$stage/docker-compose.prod.yml" "$project/docker-compose.prod.yml"
 published=true
-echo "Backend and static frontend are healthy"
+echo "LLM proxy, backend and static frontend are healthy"
 
 # Retire the old CTU frontend only after the HTTPS checks pass.
 for container in $(legacy_frontends -a); do
@@ -187,11 +260,16 @@ for tag in $(docker image ls --format '{{.Tag}}' "$frontend_repo"); do
         docker image rm "$frontend_repo:$tag" || true
     fi
 done
-for tag in $(docker image ls --format '{{.Tag}}' "$image_repo"); do
-    if [[ "$tag" =~ ^[0-9a-f]{40}$ && "$tag" != "$IMAGE_TAG" && "$tag" != "${old_image##*:}" ]]; then
-        docker image rm "$image_repo:$tag" || true
-    fi
-done
+prune_release_images() {
+    local repository=$1 previous_tag=$2 tag
+    for tag in $(docker image ls --format '{{.Tag}}' "$repository"); do
+        if [[ "$tag" =~ ^[0-9a-f]{40}$ && "$tag" != "$IMAGE_TAG" && "$tag" != "$previous_tag" ]]; then
+            docker image rm "$repository:$tag" || true
+        fi
+    done
+}
+prune_release_images "$image_repo" "${old_image##*:}"
+prune_release_images "$proxy_image_repo" "${old_proxy_image##*:}"
 for dir in "$web_root/releases/"*; do
     if [[ "${dir##*/}" =~ ^[0-9a-f]{40}\.[a-zA-Z0-9]{8}$ &&
           "$dir" != "$release" && "releases/${dir##*/}" != "$old_current" ]]; then

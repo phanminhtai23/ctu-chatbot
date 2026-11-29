@@ -18,7 +18,8 @@ from app.services.chat.gpa_assist import build_gpa_report
 from app.services.chat.gpa_projection import projection_answer
 from app.services.chat.tooling import stream_with_tools
 from app.services.chat.text import message_text
-from app.services.llm.gemini import LLMError
+from app.services.llm.diagnostics import LLMTurn, llm_step
+from app.services.llm.gemini import DecisionClient, LLMError
 from app.services.rag.citations import cited_sources
 from app.services.tools.calculator import CALCULATOR_TOOLS
 from app.services.tools.web_search import WebSearchSession
@@ -199,22 +200,33 @@ def retrieve_knowledge(retriever, history: list[BaseMessage]) -> list:
         return []
 
 
-def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retriever: DocumentRetriever | None = None):
+def build_chat_graph(
+    llm: ChatModel, checkpointer: BaseCheckpointSaver, retriever: DocumentRetriever | None = None,
+    *, decision_llm: ChatModel | DecisionClient | None = None,
+):
     def generate(state: MessagesState, writer: StreamWriter, config: RunnableConfig) -> dict:
         started = time.monotonic()
         configurable = config.get("configurable") or {}
         turn_started = configurable.get("turn_started_at", started)
         first_token_seconds: float | None = None
+        log_diagnostics = settings.env == "dev"
         steps: dict[str, float] = {}  # thời gian từng node của lượt này, ghi log ở cuối để biết chậm ở đâu
         last = started
 
         def lap(name: str) -> None:
             nonlocal last
+            if not log_diagnostics:
+                return
             now = time.monotonic()
             steps[name] = round(now - last, 2)
             last = now
 
         history = window(state["messages"], settings.chat_history_window)
+        turn = None
+        if log_diagnostics:
+            message_id = next((message.id for message in reversed(history) if isinstance(message, HumanMessage)), None)
+            if message_id is not None:
+                turn = LLMTurn(message_id)
         catalog = route_catalog.load_config() if retriever is not None else route_catalog.DEFAULT_CONFIG
         route_nodes = route_catalog.enabled_nodes(catalog)
         # Người dùng có thể chọn chỉ hỏi một số tài liệu / web; chào hỏi và ngoài phạm vi luôn mở.
@@ -244,13 +256,15 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
             writer({"token": text})
 
         def finish(answer: str) -> dict:
-            lap("sinh_cau_tra_loi")
-            logger.info(
-                "Thời gian lượt chat (giây): %s | tổng=%.2f | tuyến=%s",
-                " ".join(f"{name}={value}" for name, value in steps.items()),
-                time.monotonic() - started,
-                route,
-            )
+            if log_diagnostics:
+                lap("sinh_cau_tra_loi")
+                logger.info(
+                    "Thời gian lượt chat (giây): %s | tổng=%.2f | tuyến=%s | turn=%s",
+                    " ".join(f"{name}={value}" for name, value in steps.items()),
+                    time.monotonic() - started,
+                    route,
+                    turn.id if turn is not None else "-",
+                )
             reply = AIMessage(
                 content=answer,
                 additional_kwargs={
@@ -327,13 +341,15 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
                 route_node = regulation or route_nodes[0]
                 route = route_node["id"]
             else:
-                route = scope.classify(
-                    llm,
-                    history,
-                    router_score(retriever, history, hits),
-                    route_nodes=route_nodes,
-                    router_prompt=catalog.get("router_prompt"),
-                )
+                score = router_score(retriever, history, hits)
+                with llm_step(turn, "phan_loai_tuyen"):
+                    route = scope.classify(
+                        decision_llm if decision_llm is not None else llm,
+                        history,
+                        score,
+                        route_nodes=route_nodes,
+                        router_prompt=catalog.get("router_prompt"),
+                    )
                 route_node = next((node for node in route_nodes if node["id"] == route), None)
             if route_node is None:
                 route_node = next((node for node in catalog["nodes"] if node["id"] == route), None)
@@ -349,7 +365,8 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
                         logger.exception("Không tra cứu được tuyến tài liệu %s", route)
                         hits = []
         lap("phan_loai_tuyen")
-        logger.info("Tuyến câu hỏi: %s", route)
+        if log_diagnostics:
+            logger.info("Tuyến câu hỏi: %s | turn=%s", route, turn.id if turn is not None else "-")
 
         can_use_tools = getattr(llm, "supports_tools", False)
         tools: list = list(CALCULATOR_TOOLS)
@@ -358,7 +375,8 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
             tools = []
         elif route == scope.REGULATION:
             # Phép tính ĐTBCTL/hạng tốt nghiệp làm bằng mã (LLM nhỏ hay chia sai); LLM chỉ diễn giải kết quả.
-            calculation = build_gpa_report(llm, history)
+            with llm_step(turn, "trich_so_lieu"):
+                calculation = build_gpa_report(llm, history)
             lap("trich_so_lieu")
             system = build_system_prompt(hits, calculation, kb_hits, attached)
         else:
@@ -375,13 +393,19 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
 
         def run(msgs: list[BaseMessage], use_tools: bool) -> str:
             # Client nào gọi được công cụ (máy tính, so sánh số) thì dùng vòng lặp công cụ; còn lại stream thẳng.
-            answer_stream = stream_with_tools(llm, msgs, tools=tools, tool_log=tool_log) if use_tools else llm.stream(msgs)
             collected: list[str] = []
-            for chunk in answer_stream:
-                text = message_text(chunk)
-                if text and (collected or text.strip()):
-                    collected.append(text)
-                    emit(text)
+            with llm_step(turn, "tra_loi"):
+                answer_stream = stream_with_tools(llm, msgs, tools=tools, tool_log=tool_log) if use_tools else llm.stream(msgs)
+                try:
+                    for chunk in answer_stream:
+                        text = message_text(chunk)
+                        if text and (collected or text.strip()):
+                            collected.append(text)
+                            emit(text)
+                finally:
+                    close = getattr(answer_stream, "close", None)
+                    if close is not None:
+                        close()
             return "".join(collected)
 
         answer = run(messages, can_use_tools)

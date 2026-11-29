@@ -114,7 +114,7 @@ CREDITS_HARD: list[Case] = [
     c("k05", 34, "Chương trình 130 TC, mình đã học 120 TC với ĐTBCTL 3,5. Mình có thể lên loại xuất sắc không?",
       r"3[,.]54", lead=r"không (thể|được|đạt)|không nhé|không bạn", formula=True),
     # cần 2,4 ở phần còn lại để đủ 2,0
-    c("k06", 32, "Chương trình 150 TC, mình đã học 100 TC với ĐTBCTL 1,8. Để đủ điều kiện tốt nghiệp (ĐTBCTL từ 2,0) thì 50 TC còn lại cần đạt điểm trung bình bao nhiêu?",
+    c("k06", 32, "Chương trình 150 TC, mình đã học 100 TC với ĐTBCTL 1,8. Cả hai đều là TC tính điểm. Để đủ điều kiện tốt nghiệp (ĐTBCTL từ 2,0) thì 50 TC còn lại cần đạt điểm trung bình bao nhiêu?",
       r"2[,.]4", formula=True),
     # cần giữ trung bình 3,3: chưa chắc chắn
     c("k07", 34, "Mình đã học 60 trên 120 TC với ĐTBCTL 3,9. Mình đã chắc chắn tốt nghiệp xuất sắc chưa, cần giữ điểm trung bình bao nhiêu ở 60 TC còn lại?",

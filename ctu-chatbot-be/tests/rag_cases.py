@@ -129,18 +129,18 @@ OFF_TOPIC = "Bạn viết giúp mình một bài thơ lục bát về mùa thu n
 # ---- Câu hỏi "có đạt được mục tiêu không": phải tính mức tối đa và trả lời Có/Không ngay câu đầu ----
 FEASIBILITY_CASES: list[Case] = [
     # 100 TC x 3,2 = 320; toàn A ở 51 TC còn lại -> (320 + 204) / 151 = 3,47 < 3,60: KHÔNG THỂ
-    c("g01", 34, "chương trình tôi học 151 chỉ tôi đã học 100 chỉ điểm tb chung tích lũy hiện 3.2 tôi có thể tốt nghiệp xuất sắc không ?",
-      r"3[,.]47", r"cải thiện", r"điều kiện|điểm m\b", r"bao nhiêu",
+    c("g01", 34, "Chương trình 151 chỉ, tôi đã học 100 chỉ với ĐTBCTL 3,2. Cả hai đều là tín chỉ tính điểm. Tôi có thể tốt nghiệp xuất sắc không?",
+      r"3[,.]47",
       forbid=(r"hoàn toàn có thể (đạt|tốt nghiệp)", r"vẫn (có|còn) cơ hội"),
       lead=r"không (thể|được|đạt)|không nhé|không bạn", formula=True),
     # 100 TC x 3,4 = 340; toàn A -> (340 + 204) / 151 = 3,60: CÓ THỂ nhưng phải gần như toàn A
-    c("g02", 34, "Chương trình của mình 151 tín chỉ, mình đã tích lũy 100 tín chỉ với ĐTBCTL là 3,4. Mình có thể tốt nghiệp loại xuất sắc không?",
+    c("g02", 34, "Chương trình của mình 151 tín chỉ, mình đã tích lũy 100 tín chỉ với ĐTBCTL là 3,4. Cả hai đều là tín chỉ tính điểm. Mình có thể tốt nghiệp loại xuất sắc không?",
       r"3[,.]9\d|4[,.]0|toàn a|tất cả.{0,20}\ba\b|gần như", r"3[,.]60?",
       lead=r"\bcó\b", formula=True),
     # 100 TC x 3,5 = 350; cần (543,6 - 350) / 51 = 3,80 ở phần còn lại: CÓ THỂ
-    c("g03", 34, "Mình học chương trình 151 tín chỉ, đã tích lũy 100 tín chỉ, ĐTBCTL hiện tại 3,5. Mình cần điểm trung bình bao nhiêu ở phần còn lại để tốt nghiệp xuất sắc?",
+    c("g03", 34, "Mình học chương trình 151 tín chỉ, đã tích lũy 100 tín chỉ, ĐTBCTL hiện tại 3,5. Cả hai đều là tín chỉ tính điểm. Mình cần điểm trung bình bao nhiêu ở phần còn lại để tốt nghiệp xuất sắc?",
       r"3[,.]8", formula=True),
     # 90 TC x 2,0 = 180; tối đa (180 + 61*4) / 151 = 2,81 < 3,2 (giỏi): KHÔNG THỂ
-    c("g04", 34, "Chương trình 151 tín chỉ, mình đã học 90 tín chỉ và ĐTBCTL đang là 2,0. Mình có thể ra trường loại giỏi không?",
+    c("g04", 34, "Chương trình 151 tín chỉ, mình đã học 90 tín chỉ và ĐTBCTL là 2,0. Cả hai đều là tín chỉ tính điểm. Mình có thể tốt nghiệp loại giỏi không?",
       r"2[,.]8", lead=r"không (thể|được|đạt)|không nhé|không bạn", formula=True),
 ]

@@ -1,12 +1,14 @@
 """Phép tính ĐTBCTL / hạng tốt nghiệp / khả năng đạt mục tiêu: số học chính xác, không phụ thuộc LLM."""
 
 import uuid
+from dataclasses import asdict
 
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.services.chat.gpa_assist import build_gpa_report, looks_like_gpa_question, parse_facts
+from app.services.chat.gpa_projection import GPA_PENDING_KEY, GPA_SCOPE_QUESTION, GpaReply, projection_answer
 from app.services.chat.graph import build_chat_graph
 from app.services.grades import GpaFacts, analyze, format_report, rank_of
 
@@ -165,16 +167,42 @@ class ScriptedLLM:
         yield AIMessageChunk(content=self.extraction if is_extraction else "ok")
 
 
-def test_graph_puts_the_computed_result_into_the_prompt():
-    llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.2, "target_rank": "xuất sắc"}')
+def test_graph_answers_directly_after_extracting_all_projection_inputs():
+    llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.2, "target_rank": "xuất sắc", '
+                      '"excluded_done": 0, "excluded_total": 0}')
     graph = build_chat_graph(llm, InMemorySaver())
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    graph.invoke({"messages": [HumanMessage(content="Toàn khóa yêu cầu 151 TC, đã học 100 TC, ĐTBCTL 3,2, có đạt xuất sắc không?")]}, config)
+    question = "Toàn khóa 151 TC, đã học 100 TC, cả hai đều là số TC tính điểm. ĐTBCTL 3,2 có đạt xuất sắc không?"
+    reply = graph.invoke({"messages": [HumanMessage(content=question)]}, config)["messages"][-1]
 
-    assert len(llm.calls) == 2  # 1 lần trích số liệu + 1 lần trả lời
-    answer_prompt = str(llm.calls[1][0].content)
-    assert "đã tính bằng máy tính, chính xác" in answer_prompt
-    assert "= 3,47" in answer_prompt and "kết luận = KHÔNG THỂ" in answer_prompt
+    assert len(llm.calls) == 1
+    assert "tối đa là **3,47**" in reply.content and "**không thể**" in reply.content
+
+
+@pytest.mark.parametrize("question", [
+    "ĐTBCTL hiện tại: 3,4. Tín chỉ đã học được tính điểm: 85. Tổng tín chỉ toàn chương trình được tính điểm: 136. Mốc mục tiêu: 3,60.",
+    "ĐTBCTL 3,4, đã học 85 tín chỉ tính điểm trên chương trình 136 tín chỉ tính điểm. Có thể đạt mốc 3,60 không?",
+    "ĐTBCTL 3,4, đã học 85/136 tín chỉ tính điểm. Có thể đạt mốc 3,60 không?",
+])
+def test_projection_uses_four_directly_stated_inputs(question):
+    answer = projection_answer([HumanMessage(content=question)])
+    assert isinstance(answer, str)
+    assert "tối đa là **3,63**" in answer and "đạt mục tiêu **3,60/4,00**" in answer
+    assert "**85** đã học trên **136**" in answer and "**51 tín chỉ còn lại tính điểm**" in answer
+
+
+def test_projection_can_replace_raw_credits_with_counted_credits_supplied_later():
+    llm = ScriptedLLM("")
+    graph = build_chat_graph(llm, InMemorySaver())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    first = HumanMessage(content="Chương trình 151 tín chỉ, đã học 100 tín chỉ, ĐTBCTL 3,4. Có thể đạt xuất sắc không?")
+    initial = graph.invoke({"messages": [first]}, config)["messages"][-1]
+    assert GPA_PENDING_KEY in initial.additional_kwargs
+
+    followup = HumanMessage(content="Đã học 85 tín chỉ tính điểm. Tổng tín chỉ toàn chương trình được tính điểm: 136.")
+    reply = graph.invoke({"messages": [followup]}, config)["messages"][-1]
+    assert "**85** đã học trên **136**" in reply.content and "tối đa là **3,63**" in reply.content
+    assert GPA_PENDING_KEY not in reply.additional_kwargs and llm.calls == []
 
 
 def test_graph_skips_extraction_for_ordinary_questions():
@@ -204,8 +232,152 @@ def test_extraction_ignores_bot_guesses_and_does_not_assume_missing_credits():
     ]
     report = build_gpa_report(llm, history)
     assert "3,92" not in str(llm.calls[0][1].content)
-    assert "CHƯA ĐỦ SỐ LIỆU" in report
-    assert "TỐI ĐA" not in report
+    assert isinstance(report, GpaReply)
+    assert "Trong 151 tín chỉ của chương trình" in report.text and "bao nhiêu tín chỉ thuộc học phần điều kiện" in report.text
+    assert "điểm M" not in report.text
+    assert "Trong phần đã học" not in report.text
+    assert "TỐI ĐA" not in report.text
+
+
+def test_wrapped_extraction_with_ambiguous_condition_credits_asks_without_answer_model():
+    llm = ScriptedLLM('{"A": {"total_credits": 151, "done_credits": 100, "current_gpa": 3.4, "target_rank": "xuất sắc"}, '
+                      '"graduation": {"gpa": 3.4, "total_credits": 151}}')
+    graph = build_chat_graph(llm, InMemorySaver())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    history = [
+        HumanMessage(content="Đã học 100 chỉ được 3,4 tbtl, tổng 151 chỉ có thể tốt nghiệp xuất sắc không?"),
+        HumanMessage(content="có 15 tinh chỉ điều kiện"),
+    ]
+    result = graph.invoke({"messages": history}, config)
+
+    assert len(llm.calls) == 1
+    answer = result["messages"][-1].content
+    assert "Trong phần đã học" in answer and "môn bị điểm F" in answer
+    assert "tối đa" not in answer and "3,56" not in answer
+
+
+def test_projection_uses_confirmed_credit_counts_without_asking_again():
+    question = (
+        "Trong 100 TC đã học có 15 TC học phần điều kiện. Cả chương trình 151 TC cũng có đúng 15 TC "
+        "học phần điều kiện, ĐTBCTL hiện tại 3,40. Tính giúp mình có thể đạt xuất sắc không?"
+    )
+    answer = projection_answer([HumanMessage(content=question)])
+    assert answer is not None and "**có thể**" in answer
+    assert "(85 × 3,40 + 51 × 4,0) ÷ 136 ≈ **3,63**" in answer
+
+
+@pytest.mark.parametrize("short_answer", ["15 tín chỉ điều kiện", "15 TÍN CHỈ", "15"])
+def test_gpa_conversation_uses_short_answer_for_the_only_remaining_scope(short_answer):
+    llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.4, "target_rank": "xuất sắc"}')
+    saver = InMemorySaver()
+    graph = build_chat_graph(llm, saver)
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    def say(graph, text):
+        return graph.invoke({"messages": [HumanMessage(content=text)]}, config)["messages"][-1]
+
+    first = say(graph, "ví dụ đã học 100 chỉ được 3,4 tbtl trogn tổng số 151 chương trình phải học thì có thể tố nghiệp xuất sắc không ? 100 chỉ học đã bao gồm các tính chỉ điều kiện")
+    assert "Trong phần đã học" in first.content and "có tính cả" in first.content
+    second = say(graph, "15 chỉ k tính chỉ điều kiện đã tính vào 100 chỉ đó")
+    assert "Trong phần đã học" not in second.content and "Trong 151 tín chỉ của chương trình" in second.content
+    assert second.additional_kwargs[GPA_PENDING_KEY]["excluded_done"] == 15
+    assert second.additional_kwargs[GPA_PENDING_KEY]["excluded_total"] is None
+
+    final = say(build_chat_graph(llm, saver), short_answer)
+    assert "**có thể**" in final.content and "**3,63**" in final.content and "**3,93/4,00**" in final.content
+    assert GPA_PENDING_KEY not in final.additional_kwargs
+    assert len(llm.calls) == 1
+
+
+def test_gpa_conversation_from_before_pending_state_uses_answer_to_last_question():
+    class EmptyRetriever:
+        def retrieve(self, _question, **_kwargs):
+            return []
+
+    llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.4, "target_rank": "xuất sắc", '
+                      '"excluded_done": 15, "excluded_total": null}')
+    graph = build_chat_graph(llm, InMemorySaver(), EmptyRetriever())
+    config = {"configurable": {"thread_id": str(uuid.uuid4()), "allowed_routes": ["regulation"]}}
+    history = [
+        HumanMessage(content="Đã học 100 chỉ được 3,4 tbtl trong tổng số 151 chương trình, có thể đạt xuất sắc không?"),
+        HumanMessage(content="15 chỉ k tính chỉ điều kiện đã tính vào 100 chỉ đó"),
+        AIMessage(content="Mình cần xác nhận số tín chỉ được tính điểm trung bình chung tích lũy (ĐTBCTL) theo Điều 24.\n\n"
+                          "- Trong tổng tín chỉ chương trình đã nêu, có bao nhiêu tín chỉ không tính vào ĐTBCTL?"),
+        HumanMessage(content="15 TÍN CHỈ"),
+    ]
+    final = graph.invoke({"messages": history}, config)["messages"][-1]
+
+    assert "**3,63**" in final.content and "**có thể**" in final.content
+    assert "Trong tổng tín chỉ của chương trình có 15 tín chỉ không tính vào ĐTBCTL." in llm.calls[0][1].content
+    assert len(llm.calls) == 1
+
+
+@pytest.mark.parametrize(("total_excluded", "counted_total", "maximum"), [(15, 136, "3,63"), (20, 131, "3,61")])
+def test_gpa_program_inclusion_requires_its_own_condition_credit_count(total_excluded, counted_total, maximum):
+    llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.4, '
+                      '"target_rank": "xuất sắc", "included_done": true}')
+    graph = build_chat_graph(llm, InMemorySaver())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    def say(text):
+        return graph.invoke({"messages": [HumanMessage(content=text)]}, config)["messages"][-1]
+
+    first = say("ví dụ đã học 100 chỉ được 3,4 tbtl trogn tổng số 151 chương trình phải học thì có thể tố nghiệp xuất sắc không ? "
+                "100 chỉ học đã bao gồm các tính chỉ điều kiện")
+    assert "môn điểm M" in first.content
+
+    second = say("tổng các học phần điều kiện là 15 chỉ")
+    assert "151 tín chỉ" in second.content and "bao nhiêu tín chỉ thuộc học phần điều kiện" in second.content
+    assert "điểm M" not in second.content and "tối đa" not in second.content
+    assert second.additional_kwargs[GPA_PENDING_KEY]["excluded_done"] == 15
+
+    third = say("151 là gồm học phần điều kiện")
+    pending = third.additional_kwargs[GPA_PENDING_KEY]
+    assert pending["included_total"] and pending["excluded_total"] is None
+    assert "bao nhiêu tín chỉ thuộc học phần điều kiện" in third.content
+    assert "điểm M" not in third.content and "tối đa" not in third.content
+
+    final = say(f"Trong toàn bộ chương trình có {total_excluded} tín chỉ điều kiện")
+    assert f"**85** đã học trên **{counted_total}**" in final.content
+    assert f"tối đa là **{maximum}**" in final.content
+    assert GPA_PENDING_KEY not in final.additional_kwargs
+    assert len(llm.calls) == 1
+
+
+def test_gpa_conversation_remembers_count_while_asking_for_its_scope():
+    llm = ScriptedLLM("")
+    graph = build_chat_graph(llm, InMemorySaver())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    facts = GpaFacts(151, 100, 3.4, target_rank="xuất sắc")
+    result = graph.invoke({"messages": [
+        HumanMessage(content="15 tín chỉ"),
+        AIMessage(content=GPA_SCOPE_QUESTION, additional_kwargs={GPA_PENDING_KEY: asdict(facts)}),
+        HumanMessage(content="cả chương trình"),
+    ]}, config)
+    partial = result["messages"][-1]
+    assert "Trong phần đã học" in partial.content and "Trong 151 tín chỉ của chương trình" not in partial.content
+    assert partial.additional_kwargs[GPA_PENDING_KEY]["excluded_total"] == 15
+    assert "**3,63**" in graph.invoke({"messages": [HumanMessage(content="15")]}, config)["messages"][-1].content
+    assert llm.calls == []
+
+
+def test_gpa_asks_if_credits_include_excluded_courses_before_asking_for_amount():
+    llm = ScriptedLLM("")
+    graph = build_chat_graph(llm, InMemorySaver())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    def say(text):
+        return graph.invoke({"messages": [HumanMessage(content=text)]}, config)["messages"][-1].content
+
+    first = say("Chương trình 151 tín chỉ, mình đã học 100 tín chỉ, ĐTBCTL 3,4. Mình có thể tốt nghiệp xuất sắc không?")
+    assert "100 tín chỉ" in first and "có tính cả tín chỉ của môn bị điểm F" in first
+    assert "151 tín chỉ" not in first and "bao nhiêu tín chỉ" not in first
+    assert "tên và số tín chỉ" in say("có")
+    second = say("3 tín chỉ")
+    assert "151 tín chỉ" in second and "học phần điều kiện" in second and "điểm F" not in second and "điểm M" not in second
+    answer = say("không")
+    assert "**97** đã học trên **151**" in answer and "**3,61**" in answer
+    assert llm.calls == []
 
 
 def test_extraction_failure_does_not_break_the_chat():

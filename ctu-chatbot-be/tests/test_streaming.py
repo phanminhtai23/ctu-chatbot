@@ -131,15 +131,21 @@ def test_gpa_followup_asks_for_credit_counts_then_projects_without_gemini(client
         return message
 
     initial = reply("Chương trình 151 tín chỉ, tôi đã học 100 chỉ với ĐTBCTL 3,40. Có thể đạt xuất sắc không?")
-    assert "3,60" in initial["content"] and "Nếu tất cả số tín chỉ" in initial["content"]
+    assert "100 tín chỉ" in initial["content"] and "có tính cả tín chỉ của môn bị điểm F" in initial["content"]
 
     clarified = reply("trong 100 chỉ đầu đã tính luôn các học phần điều kiện, tôi có 3 môn điểm M đã tính vào đó luôn")
-    assert "số môn điểm M" in clarified["content"]
-    assert "bao nhiêu tín chỉ" in clarified["content"]
+    assert "môn điểm M" in clarified["content"]
+    assert "tên và số tín chỉ" in clarified["content"]
     assert "tối đa" not in clarified["content"]
-    assert {source["article"] for source in clarified["sources"]} == {22, 24}
+    assert {source["article"] for source in clarified["sources"]} == {24}
 
-    calculated = reply("Trong 100 chỉ đã học có 3 tín chỉ không tính điểm, cả chương trình có 3 tín chỉ không tính điểm.")
+    program = reply("3 tín chỉ")
+    assert "Trong 151 tín chỉ của chương trình" in program["content"] and "điểm M" not in program["content"]
+
+    incomplete = reply("151 là gồm học phần điều kiện")
+    assert "bao nhiêu tín chỉ thuộc học phần điều kiện" in incomplete["content"] and "tối đa" not in incomplete["content"]
+
+    calculated = reply("3 tín chỉ điều kiện")
     assert "(97 × 3,40 + 51 × 4,0) ÷ 148 ≈ **3,61**" in calculated["content"]
     assert "3,98/4,00" in calculated["content"]
     assert "3,92" not in calculated["content"] and "3,68" not in calculated["content"]

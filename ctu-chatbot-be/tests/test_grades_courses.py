@@ -1,5 +1,6 @@
 """ĐTBCHK / ĐTBCTL tính từ danh sách học phần: số học chính xác theo Điều 22 và 24."""
 
+import json
 import uuid
 
 import pytest
@@ -16,6 +17,8 @@ from app.services.grades_courses import (
     score10_to_letter,
     semester_rank,
 )
+from tests.answer_checks import assert_case, case_problems
+from tests.rag_cases_gpa import GPA_CHAT_CASES
 
 
 def c(credits, letter, **kw):
@@ -149,7 +152,7 @@ class ScriptedLLM:
         yield AIMessageChunk(content=self.extraction if "bộ trích xuất số liệu" in str(messages[0].content) else "ok")
 
 
-def test_graph_injects_semester_gpa_into_the_prompt():
+def test_graph_returns_semester_gpa_from_backend():
     extraction = (
         '{"courses": [{"name": "X", "credits": 2, "letter": "B"}, {"name": "Y", "credits": 3, "letter": "C"},'
         ' {"name": "Z", "credits": 1, "letter": "D"}]}'
@@ -157,9 +160,53 @@ def test_graph_injects_semester_gpa_into_the_prompt():
     llm = ScriptedLLM(extraction)
     graph = build_chat_graph(llm, InMemorySaver())
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    graph.invoke(
+    reply = graph.invoke(
         {"messages": [HumanMessage(content="Môn X 2 tín chỉ điểm B, môn Y 3 tín chỉ điểm C, môn Z 1 tín chỉ điểm D. ĐTBCHK là bao nhiêu?")]},
         config,
-    )
-    prompt = str(llm.calls[1][0].content)
-    assert "13 / 6 = 2,17" in prompt
+    )["messages"][-1]
+    assert "13 điểm có trọng số ÷ 6 tín chỉ = **2,17**" in reply.content
+    assert len(llm.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "case_id,courses",
+    [
+        (
+            "gpa-f-and-condition-courses",
+            [
+                {"name": "Toán", "credits": 3, "letter": "A"},
+                {"name": "Lý", "credits": 2, "letter": "B+"},
+                {"name": "Hóa", "credits": 4, "letter": "F"},
+                {"name": "Giáo dục thể chất", "credits": 2, "letter": "A", "is_gdtc": True},
+                {"name": "Ngoại ngữ căn bản", "credits": 3, "letter": "C", "is_condition": True},
+            ],
+        ),
+        (
+            "gpa-score10-decimals",
+            [
+                {"name": "Toán", "credits": 3, "score10": "8,95"},
+                {"name": "Lý", "credits": 2, "score10": "6,49"},
+                {"name": "Hóa", "credits": 1, "score10": "5,4"},
+            ],
+        ),
+        (
+            "gpa-only-failed",
+            [{"name": "Toán", "credits": 3, "letter": "F"}, {"name": "Lý", "credits": 2, "letter": "F"}],
+        ),
+    ],
+)
+def test_graph_calculates_course_gpa_from_extracted_facts(case_id, courses):
+    case = next(case for case in GPA_CHAT_CASES if case.id == case_id)
+    llm = ScriptedLLM(json.dumps({"courses": courses}, ensure_ascii=False))
+    graph = build_chat_graph(llm, InMemorySaver())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    reply = graph.invoke({"messages": [HumanMessage(content=case.question)]}, config)["messages"][-1]
+
+    assert len(llm.calls) == 1
+    assert_case(case, reply.content)
+
+
+def test_mixed_course_case_rejects_swapped_semester_and_cumulative_values():
+    case = next(case for case in GPA_CHAT_CASES if case.id == "gpa-f-and-condition-courses")
+    assert_case(case, "ĐTBCHK: 2,08\nĐTBCTL: 3,80")
+    assert len(case_problems(case, "ĐTBCHK: 3,80\nĐTBCTL: 2,08")) == 2

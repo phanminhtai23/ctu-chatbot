@@ -21,6 +21,7 @@ from app.services.rag.store import Retriever, VectorStore, default_source_path, 
 from tests.answer_checks import EMOJI, assert_case, assert_friendly, normalize
 from tests.live_gemini import CachedEmbedder, ThrottledLLM
 from tests.rag_cases import ARTICLE_CASES, FEASIBILITY_CASES, FORMULA_CASES, OFF_TOPIC, UNKNOWN_CASES, Case
+from tests.rag_cases_gpa import GPA_CHAT_CASES, GPA_CORRECTION, GPA_FIRST_TURN
 from tests.rag_cases_hard import HARD_CASES
 from tests.rag_cases_scholarship import SCHOLARSHIP_CASES
 
@@ -101,6 +102,21 @@ def test_formula_answer_shows_the_steps(graph):
     assert re.search(r"\b9\b", answer), f"chưa thể hiện tổng 9 tín chỉ:\n{answer}"
 
 
+@pytest.mark.parametrize("case", GPA_CHAT_CASES, ids=lambda case: case.id)
+def test_gpa_course_chat(graph, case):
+    answer, sources = ask(graph, case.question)
+    if case.article:
+        assert case.article in sources, f"[{case.id}] Điều {case.article} không nằm trong ngữ cảnh: {sources}"
+    assert_case(case, answer)
+
+
+def test_gpa_course_chat_updates_corrected_grade_in_same_conversation(graph):
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    for case in (GPA_FIRST_TURN, GPA_CORRECTION):
+        result = graph.invoke({"messages": [HumanMessage(content=case.question)]}, config)
+        assert_case(case, str(result["messages"][-1].content))
+
+
 # ---- 3b. Câu hỏi "có đạt được mục tiêu không": trả lời Có/Không ngay và nêu mức tối đa ----
 
 
@@ -113,7 +129,7 @@ def test_feasibility_questions_answer_yes_or_no_first(graph, case):
 
 
 def test_feasibility_recomputes_after_user_gives_the_counted_credits(graph):
-    """Lượt 1: chỉ có tổng TC -> trả lời theo giả định + hỏi số TC không tính điểm.
+    """Lượt 1: xác nhận số TC đã học có bao gồm học phần cần loại không.
     Lượt 2: người dùng cho số TC học phần điều kiện -> bot phải TÍNH LẠI bằng C và T đã loại học phần điều kiện."""
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
 
@@ -122,15 +138,12 @@ def test_feasibility_recomputes_after_user_gives_the_counted_credits(graph):
 
     first = say("Chương trình 151 tín chỉ, mình đã học 100 tín chỉ, ĐTBCTL 3,5. Mình có thể đạt xuất sắc không?")
     first_text = normalize(first)
-    # 4 - 0,5 x 100/151 = 3,67 >= 3,60 -> CÓ THỂ; và phải hỏi lại số TC học phần điều kiện để tính chính xác
-    assert re.search(r"\bcó\b", first_text[:260]), first
-    assert re.search(r"3[,.]6\d", first_text), first
-    assert re.search(r"điều kiện", first_text), f"chưa hỏi/nhắc tới học phần điều kiện:\n{first}"
-    assert re.search(r"bao nhiêu", first_text), f"chưa hỏi số TC không tính điểm:\n{first}"
+    assert "100 tín chỉ" in first_text and "có tính cả tín chỉ của môn bị điểm f" in first_text, first
+    assert "151 tín chỉ" not in first_text and "tối đa" not in first_text, first
 
     second = say(
-        "Trong 100 TC đã học có 30 TC là GDTC, GDQP&AN và các học phần điều kiện; "
-        "tổng học phần điều kiện của cả chương trình cũng là 30 TC. Tính lại giúp mình nhé."
+        "Trong 100 TC đã học có 30 TC học phần điều kiện; "
+        "cả chương trình cũng có 30 TC học phần điều kiện. Tính lại giúp mình nhé."
     )
     text = normalize(second)
     # C = 70, T = 121, còn lại 51 TC: tối đa (3,5x70 + 4x51)/121 = 3,71; cần trung bình 3,74 ở phần còn lại

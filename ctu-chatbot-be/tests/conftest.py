@@ -23,6 +23,13 @@ from app.services.rate_limit import chat_limiter
 from tests.fakes import FakeLLM
 
 
+def pytest_collection_modifyitems(items):
+    if any(os.getenv(name, "").lower() not in {"", "0", "false"} for name in ("CI", "GITHUB_ACTIONS")):
+        for item in items:
+            if item.get_closest_marker("live"):
+                item.add_marker(pytest.mark.skip(reason="Test gọi dịch vụ thật chỉ chạy local"))
+
+
 @pytest.fixture(autouse=True)
 def _isolated_settings(monkeypatch):
     # Test không được phụ thuộc .env của máy (Client ID thật, mở domain...): ép cấu hình cố định.

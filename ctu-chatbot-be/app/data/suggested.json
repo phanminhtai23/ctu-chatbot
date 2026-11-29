@@ -6,8 +6,8 @@
   {
    "id": "xuat-sac",
    "category": "Điểm trung bình",
-   "question": "Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Mình có thể tốt nghiệp loại xuất sắc không?",
-   "answer": "Không thể bạn nhé 😊 Tối đa điểm trung bình chung tích lũy (ĐTBCTL) của bạn cũng chỉ đạt được là 3,47, thấp hơn mức 3,60 để được tốt nghiệp loại xuất sắc theo quy định tại Điều 34.\n\nDưới đây là chi tiết quá trình tính toán của mình:\n- **Tối đa hóa điểm số:** Giả sử trong 51 tín chỉ (TC) còn lại, bạn đều đạt điểm A (4,0), tổng điểm hệ 4 tích lũy cuối cùng sẽ là: `(320 + 51 * 4,0) / 151 = 3,47`. Do kết quả này nhỏ hơn 3,60 nên mục tiêu xuất sắc không thể đạt được.\n- **Cách duy nhất:** Nếu vẫn muốn cải thiện xếp hạng, cách duy nhất là bạn đăng ký học cải thiện điểm các học phần cũ để thay thế bằng điểm cao hơn (theo Điều 17 và 24). Cứ mỗi TC nâng từ C (2,0) lên A (4,0), bạn sẽ được cộng thêm 2,0 điểm vào tổng điểm hệ 4.\n\n*Lưu ý nhỏ:* Phép tính trên đang dựa trên giả định tạm thời là tất cả số TC bạn đã học đều được tính vào ĐTBCTL. Để mình tính lại chính xác hơn cho bạn, bạn cho mình biết thêm 2 thông tin này nhé:\n1. Trong 100 TC đã học, có bao nhiêu TC là học phần điều kiện hoặc điểm M (không tính vào ĐTBCTL)?\n2. Tổng số TC học phần điều kiện của toàn chương trình là bao nhiêu?\n\nBạn có muốn mình tính thử xem bạn cần điểm trung bình bao nhiêu ở các kỳ tới để chắc suất tốt nghiệp loại giỏi không nè? ✨",
+   "question": "Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Cả hai đều là tín chỉ tính điểm. Mình có thể tốt nghiệp loại xuất sắc không?",
+   "answer": "Không thể đạt loại xuất sắc chỉ với điểm của các môn còn lại bạn nhé. Kể cả khi cả 51 tín chỉ còn lại đều đạt A (4,0), ĐTBCTL tối đa sẽ là **3,47**, thấp hơn mốc **3,60** theo Điều 34.\n\nTính theo số tín chỉ bạn đã xác nhận đều được tính điểm:\n- Tổng điểm hiện tại = 100 × 3,20 = 320.\n- Nếu 51 tín chỉ còn lại đạt A, tổng điểm tăng thêm 51 × 4,0 = 204.\n- ĐTBCTL tối đa = (320 + 204) ÷ 151 ≈ **3,47**.",
    "sources": [
     {
      "article": 34,

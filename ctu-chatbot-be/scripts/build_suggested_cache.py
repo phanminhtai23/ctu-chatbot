@@ -46,11 +46,11 @@ SUGGESTIONS = [
     (
         "xuat-sac",
         "Điểm trung bình",
-        "Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Mình có thể tốt nghiệp loại xuất sắc không?",
+        "Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Cả hai đều là tín chỉ tính điểm. Mình có thể tốt nghiệp loại xuất sắc không?",
         dataclasses.replace(
             pick(CREDITS_HARD, "k05"),
-            question="Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Mình có thể tốt nghiệp loại xuất sắc không?",
-            must=((r"3[,.]47",), (r"cải thiện",), (r"điều kiện|điểm m\b",)),
+            question="Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Cả hai đều là tín chỉ tính điểm. Mình có thể tốt nghiệp loại xuất sắc không?",
+            must=((r"3[,.]47",), (r"3[,.]60?",)),
             lead=r"không (thể|được|đạt)|không nhé|không bạn",
         ),
     ),

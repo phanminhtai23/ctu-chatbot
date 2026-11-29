@@ -21,7 +21,7 @@ GPA_EXCLUSION_QUESTION = (
     "(ĐTBCTL) theo Điều 22. Học phần điều kiện cũng không tính vào ĐTBCTL theo Điều 24.\n\n"
     "Bạn cho mình hai số nhé:\n"
     "1. Trong số tín chỉ đã học, có tổng cộng bao nhiêu tín chỉ không tính vào ĐTBCTL?\n"
-    "2. Trong tổng tín chỉ của chương trình bạn nêu, có bao nhiêu tín chỉ không tính vào ĐTBCTL?\n\n"
+    "2. Trong tổng tín chỉ của chương trình bạn nêu, có bao nhiêu tín chỉ thuộc học phần điều kiện?\n\n"
     "Nếu một học phần vừa là học phần điều kiện vừa có điểm M, chỉ tính tín chỉ của học phần đó một lần."
 )
 
@@ -49,6 +49,8 @@ class GpaFacts:
     target_rank: str | None = None
     excluded_done: float | None = None  # TC đã học KHÔNG tính vào ĐTBCTL (học phần điều kiện, điểm M...); None = chưa biết
     excluded_total: float | None = None  # tổng TC học phần điều kiện của cả chương trình; None = chưa biết
+    included_done: bool = False  # đã xác nhận số TC đã học còn chứa học phần phải loại
+    included_total: bool = False  # đã xác nhận tổng TC chương trình còn chứa học phần phải loại
 
     @property
     def assumed_all_counted(self) -> bool:
@@ -90,6 +92,7 @@ def analyze(facts: GpaFacts) -> GpaAnalysis | None:
         return None
     excluded_done = facts.excluded_done or 0.0
     excluded_total = facts.excluded_total or 0.0
+    # Tín chỉ F có thể cần loại khỏi số đã học nhưng vẫn nằm trong chương trình phải hoàn thành.
     counted_total = facts.total_credits - excluded_total
     counted_done = facts.done_credits - excluded_done
     values = (facts.total_credits, facts.done_credits, facts.current_gpa, excluded_done, excluded_total)
@@ -99,8 +102,6 @@ def analyze(facts: GpaFacts) -> GpaAnalysis | None:
         return None
     if counted_total <= 0 or counted_done < 0 or counted_done > counted_total + _EPS:
         return None
-    if excluded_done > excluded_total + _EPS and facts.excluded_total is not None:
-        return None  # đã học nhiều TC điều kiện hơn tổng TC điều kiện của chương trình
     if facts.target_gpa is not None and not (0 <= facts.target_gpa <= MAX_POINT):
         return None
 
@@ -158,7 +159,7 @@ def _n(value: float) -> str:
 
 def _g(value: float) -> str:
     """Điểm trung bình luôn hiện 2 chữ số thập phân (3,60 chứ không phải 3,6), dấu phẩy kiểu Việt Nam."""
-    return f"{value:.2f}".replace(".", ",")
+    return f"{value + _EPS:.2f}".replace(".", ",")
 
 
 def format_projection(facts: GpaFacts, result: GpaAnalysis) -> str:
@@ -172,14 +173,17 @@ def format_projection(facts: GpaFacts, result: GpaAnalysis) -> str:
     )
     if target:
         verdict = "có thể" if target.achievable else "không thể"
-        summary += f" Với số tín chỉ này, bạn **{verdict}** đạt ngưỡng **{_g(target.threshold)}** của loại {target.rank} về điểm (Điều 34)."
+        if facts.target_gpa is not None:
+            summary += f" Với số tín chỉ này, bạn **{verdict}** đạt mục tiêu **{_g(target.threshold)}/4,00**."
+        else:
+            summary += f" Với số tín chỉ này, bạn **{verdict}** đạt ngưỡng **{_g(target.threshold)}** của loại {target.rank} về điểm (Điều 34)."
 
     lines = [
         summary,
         f"- Tín chỉ tính điểm theo Điều 24: **{_n(result.counted_done)}** đã học trên **{_n(result.counted_total)}** của chương trình.",
     ]
     if facts.excluded_done or facts.excluded_total:
-        lines.append("- Điểm M không tính vào ĐTBCTL (Điều 22). Các số ở trên đã loại tín chỉ không tính điểm theo thông tin bạn cung cấp.")
+        lines.append("- Các số ở trên đã loại tín chỉ không tính điểm theo thông tin bạn cung cấp. Với phần đã học, học phần điểm M không tính vào ĐTBCTL (Điều 22).")
     program_remaining = facts.total_credits - facts.done_credits
     if program_remaining > result.remaining + _EPS:
         lines.append(
@@ -215,8 +219,8 @@ def format_report(facts: GpaFacts, result: GpaAnalysis) -> str:
         )
     else:
         lines.append(
-            f"- Đã loại học phần điều kiện/điểm M: {_n(facts.excluded_done or 0)} TC trong phần đã học, "
-            f"{_n(facts.excluded_total or 0)} TC trong cả chương trình."
+            f"- Phần đã học đã loại {_n(facts.excluded_done or 0)} TC không tính vào ĐTBCTL. "
+            f"Tổng chương trình đã loại {_n(facts.excluded_total or 0)} TC học phần điều kiện."
         )
     lines.append(f"- ĐTBCTL hiện tại = {_g(facts.current_gpa)} (hạng hiện tại: {result.current_rank or 'chưa đạt hạng trung bình'}).")
     lines.append(f"- Tổng điểm hệ 4 hiện có = {_n(result.counted_done)} x {_g(facts.current_gpa)} = {_n(result.points_now)}.")

@@ -48,6 +48,11 @@ class ThrottledLLM:
         self._stopped: str | None = None
 
     def stream(self, messages: list[BaseMessage], tools=None) -> Iterator[AIMessageChunk]:
+        yield from self._stream_with_quota(
+            lambda: self._inner.stream(messages, tools=tools) if tools else self._inner.stream(messages)
+        )
+
+    def _stream_with_quota(self, open_stream) -> Iterator[AIMessageChunk]:
         if self._stopped:
             pytest.skip(self._stopped)
         if self.calls >= MAX_CALLS_PER_RUN:
@@ -68,7 +73,7 @@ class ThrottledLLM:
             _save_daily_count(daily)
 
             try:
-                yield from (self._inner.stream(messages, tools=tools) if tools else self._inner.stream(messages))
+                yield from open_stream()
                 return
             except LLMUnavailable as exc:
                 self._stopped = f"Gemini báo hết hạn mức (429), dừng để không gọi thêm; thử lại sau {exc.retry_after}s"
@@ -83,6 +88,15 @@ class ThrottledLLM:
                     time.sleep(20)
                     continue
                 raise
+
+
+class ThrottledAfcLLM(ThrottledLLM):
+    """Dùng chế độ AFC như backend, giới hạn tần suất mở stream Gemini."""
+
+    def stream_afc(self, messages, functions, max_remote_calls, result_count) -> Iterator[AIMessageChunk]:
+        yield from self._stream_with_quota(
+            lambda: self._inner.stream_afc(messages, functions, max_remote_calls, result_count)
+        )
 
 
 EMBED_CACHE_FILE = Path(__file__).with_name(".live_embed_cache.json")

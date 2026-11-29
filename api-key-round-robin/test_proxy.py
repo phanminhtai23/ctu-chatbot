@@ -88,7 +88,9 @@ def test_decision_alias_maps_to_configured_upstream_model(private_key):
         assert response.status_code == 200
 
 
-def test_real_gemini_decision_uses_decisions_api_and_rotates_its_keys():
+@pytest.mark.parametrize("env", ["dev", "prod"])
+def test_real_gemini_decision_uses_decisions_api_and_rotates_its_keys(env, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
     request_body = {"model": "gemini-decision-1", "input": "How much is tuition?", "questions": {
         "route": {"type": "choice", "instructions": "Which route fits?", "criteria": {"external": "Tuition", "regulation": "Rules"}}
     }}
@@ -102,8 +104,9 @@ def test_real_gemini_decision_uses_decisions_api_and_rotates_its_keys():
             return httpx.Response(429)
         return httpx.Response(200, json={"answers": {"route": {"type": "choice", "choice": "external"}}})
 
-    with client_for(handle, DECISION_MODEL="gemini-decision-1", DECISION_MODEL_API_KEY_1="decision-first",
-                    DECISION_MODEL_API_KEY_20="decision-second") as client:
+    with client_for(handle, ENV=env, DECISION_MODEL="gemini-decision-1", DECISION_MODEL_API_KEY_1="decision-first",
+                    DECISION_MODEL_API_KEY_20="decision-second", DECISION_QUOTA_RPM_PER_PROJECT="200",
+                    DECISION_QUOTA_RPD_PER_PROJECT="10000") as client:
         response = client.post("/gemini/decision", headers=AUTH, json=request_body)
         assert response.json()["answers"]["route"]["choice"] == "external"
         response = client.post("/v1/chat/completions", headers=AUTH, json={
@@ -111,6 +114,14 @@ def test_real_gemini_decision_uses_decisions_api_and_rotates_its_keys():
         })
         assert response.status_code == 404
     assert keys == ["decision-first", "decision-second"]
+    assert any(
+        record.levelno == logging.INFO
+        and record.getMessage() == (
+            "route=POST /gemini/decision keys=2 models=gemini-decision-1 "
+            "default=gemini-decision-1 rpm_per_key=200 rpd_per_project=10000"
+        )
+        for record in caplog.records
+    )
 
 
 def test_rotates_after_rate_limit_and_keeps_separate_model_queues():

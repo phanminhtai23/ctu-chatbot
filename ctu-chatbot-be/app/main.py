@@ -9,6 +9,7 @@ from psycopg_pool import ConnectionPool
 
 from app.api.v1 import api_router
 from app.core.config import settings
+from app.services.chat import route_catalog
 from app.services.chat.graph import build_chat_graph
 from app.services.llm.gemini import GeminiClient
 from app.services.llm.proxy import log_proxy_routes
@@ -28,6 +29,58 @@ if not logger.handlers:  # uvicorn chỉ cấu hình logger của nó; không c�
     logger.setLevel(logging.INFO)
 
 
+def _document_label(node: dict) -> str:
+    number = node.get("decision_no")
+    return f"{node['label']} - {number}" if number else node["label"]
+
+
+def _log_rag_documents(store: VectorStore, article_count: int, active: dict | None = None) -> None:
+    try:
+        catalog = route_catalog.load_config()
+    except ValueError:
+        logger.warning("RAG: không đọc được cấu hình tuyến tài liệu", exc_info=True)
+        catalog = route_catalog.DEFAULT_CONFIG
+
+    primary_collection = store.collection_name
+    primary_route = next((node for node in catalog["nodes"] if node.get("collection") == primary_collection), None)
+    if active is not None:
+        primary_label = active.get("filename") or f"Quy chế học vụ (phiên bản {active['version']})"
+    else:
+        primary_label = _document_label(primary_route) if primary_route is not None else primary_collection
+
+    documents: dict[str, tuple[str, int]] = {}
+    if article_count:
+        documents[primary_collection] = (primary_label, article_count)
+    else:
+        logger.warning("RAG tài liệu: %s | 0 Điều | collection=%s", primary_label, primary_collection)
+
+    for node in route_catalog.enabled_nodes(catalog):
+        if node["kind"] != "document":
+            continue
+        if active is not None and node["id"] == "regulation" and not node.get("document_slug"):
+            continue  # Tuyến quy chế mặc định dùng phiên bản đang kích hoạt, đã tính ở trên.
+        collection = node["collection"]
+        if collection == primary_collection or collection in documents:
+            continue
+        label = _document_label(node)
+        try:
+            count = store.count(collection=collection)
+        except Exception:  # Log bổ sung không được làm tắt RAG khi một collection không đọc được.
+            logger.warning("RAG: không đếm được số Điều của %s | collection=%s", label, collection, exc_info=True)
+            continue
+        if count:
+            documents[collection] = (label, count)
+        else:
+            logger.warning("RAG tài liệu: %s | 0 Điều | collection=%s | chưa có chỉ mục", label, collection)
+
+    logger.info(
+        "RAG sẵn sàng: %d tài liệu, %d Điều trong ChromaDB",
+        len(documents), sum(count for _, count in documents.values()),
+    )
+    for collection, (label, count) in documents.items():
+        logger.info("RAG tài liệu: %s | %d Điều | collection=%s", label, count, collection)
+
+
 def build_retriever() -> Retriever | None:
     """Kho vector ChromaDB (nhúng, không cần server) chứa các Điều của quy định.
 
@@ -40,13 +93,14 @@ def build_retriever() -> Retriever | None:
         if active is not None:
             # Admin đã nạp tài liệu mới qua trang quản trị: dùng collection của phiên bản đó (đã vector hóa sẵn).
             store = VectorStore(embedder, path=default_chroma_path(), collection=active["collection"])
-            if store.count() > 0:
-                logger.info("RAG sẵn sàng: %d Điều (phiên bản %s) trong ChromaDB", store.count(), active["version"])
+            count = store.count()
+            if count > 0:
+                _log_rag_documents(store, count, active)
                 return Retriever(store, knowledge=knowledge)
             logger.warning("Collection của phiên bản %s trống, quay về tài liệu mặc định", active["version"])
         store = VectorStore(embedder, path=default_chroma_path())
         count = ensure_index(store)
-        logger.info("RAG sẵn sàng: %d Điều trong ChromaDB", count)
+        _log_rag_documents(store, count)
         return Retriever(store, knowledge=knowledge)
     except Exception:  # noqa: BLE001
         logger.exception("Không dựng được RAG; chatbot chạy không có ngữ cảnh quy định")

@@ -1,6 +1,7 @@
 """RAG kiểm thử không cần mạng: chunker, ChromaDB (embedding giả) và việc đồ thị đưa ngữ cảnh cho LLM."""
 
 import hashlib
+import logging
 import re
 import uuid
 
@@ -8,9 +9,13 @@ import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
+from app import main
+from app.core.config import settings
+from app.services.chat import route_catalog
 from app.services.chat.graph import SYSTEM_PROMPT, build_chat_graph, build_system_prompt
+from app.services.ingest import storage
 from app.services.rag.chunker import split_into_articles
-from app.services.rag.store import Retriever, VectorStore, default_source_path, ensure_index
+from app.services.rag.store import Retriever, VectorStore, default_chroma_path, default_source_path, ensure_index
 from tests.fakes import FakeLLM
 from tests.rag_cases import ARTICLE_CASES, FORMULA_CASES
 
@@ -145,6 +150,52 @@ def test_ensure_index_rebuilds_when_source_changes(tmp_path):
     edited = tmp_path / "edited.md"
     edited.write_text(SOURCE.read_text(encoding="utf-8").split("### Điều 3.")[0], encoding="utf-8")
     assert ensure_index(s, edited) == 2
+
+
+def test_prod_rag_startup_reports_indexed_documents(monkeypatch, caplog, chunks):
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(main.GeminiEmbedder, "from_settings", HashEmbedder)
+    catalog = route_catalog.load_config()
+    for collection, label, enabled in [
+        ("dormitory-2016", "Nội quy ký túc xá", True),
+        ("pending-index", "Tài liệu mới", True),
+        ("archived-index", "Tuyến đã tắt", False),
+    ]:
+        catalog["nodes"].append({
+            "id": collection, "label": label, "kind": "document", "prompt": label,
+            "collection": collection, "source": f"documents/{collection}/clean.md",
+        })
+        catalog["edges"].append({"from": "router", "to": collection, "enabled": enabled})
+    route_catalog.save_config(catalog)
+
+    VectorStore(HashEmbedder(), path=default_chroma_path(), collection="dormitory-2016").index(chunks[:4])
+    VectorStore(HashEmbedder(), path=default_chroma_path(), collection="archived-index").index(chunks[:3])
+    with caplog.at_level(logging.INFO, logger="app"):
+        retriever = main.build_retriever()
+
+    assert retriever is not None
+    assert "RAG sẵn sàng: 2 tài liệu, 40 Điều trong ChromaDB" in caplog.text
+    assert "Quy chế học vụ - 3266/QĐ-ĐHCT (08/2024) | 36 Điều | collection=qd3266" in caplog.text
+    assert "Nội quy ký túc xá | 4 Điều | collection=dormitory-2016" in caplog.text
+    assert "Tài liệu mới | 0 Điều | collection=pending-index | chưa có chỉ mục" in caplog.text
+    assert "Tuyến đã tắt" not in caplog.text
+    assert "pending-index" not in retriever.store.collection_names()
+
+
+def test_rag_startup_names_active_uploaded_document(monkeypatch, caplog, chunks):
+    monkeypatch.setattr(main.GeminiEmbedder, "from_settings", HashEmbedder)
+    version = "test-version"
+    collection = storage.collection_name(version)
+    storage.write_active({"version": version, "collection": collection, "filename": "quy-che-moi.pdf", "articles": 99})
+    VectorStore(HashEmbedder(), path=default_chroma_path()).index(chunks)
+    VectorStore(HashEmbedder(), path=default_chroma_path(), collection=collection).index(chunks[:2])
+
+    with caplog.at_level(logging.INFO, logger="app"):
+        retriever = main.build_retriever()
+
+    assert retriever.store.collection_name == collection
+    assert "RAG sẵn sàng: 1 tài liệu, 2 Điều trong ChromaDB" in caplog.text
+    assert f"quy-che-moi.pdf | 2 Điều | collection={collection}" in caplog.text
 
 
 # ---- Retriever ----

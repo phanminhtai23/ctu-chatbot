@@ -30,7 +30,7 @@ Server mặc định chạy tại `http://127.0.0.1:8001`. `GET /health` trả `
 | `<NHÓM>_QUOTA_RPD_PER_PROJECT` | Mức quota ngày dùng cho ước tính trên dashboard. Mặc định 500 cho sinh nội dung và 0 cho embedding. |
 | `UPSTREAM_TIMEOUT_SECONDS`, `QUOTA_COOLDOWN_SECONDS` | Timeout HTTP tới Google và thời gian nghỉ mặc định khi nhận 429. Mặc định 180 và 60 giây. |
 
-Biến môi trường của tiến trình được ưu tiên hơn `.env`. Proxy lấy model đầu tiên của route làm mặc định. Key trống bị bỏ qua, key trùng chỉ xuất hiện một lần, và key có hậu tố số được xếp theo thứ tự số. Log khởi động ghi tổng số route nhận request model, tên từng model, mặc định và số key của từng route. Log dùng số thứ tự slot và trạng thái HTTP. Giá trị key, nội dung prompt và phản hồi không được ghi log.
+Biến môi trường của tiến trình được ưu tiên hơn `.env`. Proxy lấy model đầu tiên của route làm mặc định. Key trống bị bỏ qua, key trùng chỉ xuất hiện một lần, và key có hậu tố số được xếp theo thứ tự số. Ở cả `dev` và `prod`, log khởi động mức INFO ghi tổng số route và hiển thị model, model mặc định, số key, RPM và RPD của từng route. Log dùng số thứ tự slot và trạng thái HTTP. Giá trị key, nội dung prompt và phản hồi không được ghi log.
 
 Khi một key bị Google trả 429 hoặc từ chối, proxy cho slot đó nghỉ rồi thử slot kế tiếp. Khi mọi slot đang bận hoặc nghỉ, proxy trả `429` kèm `Retry-After` tính bằng giây. Quota Google áp dụng theo project, nên nhiều key thuộc cùng một project vẫn chia sẻ hạn mức. Hàng đợi nằm trong bộ nhớ của một tiến trình. Chạy một worker cho mỗi bộ key để giữ vòng quay và cửa sổ quota nhất quán.
 

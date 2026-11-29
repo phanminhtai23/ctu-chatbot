@@ -394,8 +394,10 @@ def create_app(config: Config | None = None, *, transport: httpx.AsyncBaseTransp
         logger.info("LLM proxy env=%s host=%s port=%d model_routes=%d", config.env, config.host, config.port, len(config.routes))
         logger.info("OpenAI compatibility base_path=/v1")
         for route in config.routes:
-            logger.info("route=POST %s keys=%d models=%s default=%s rpm_per_key=%d",
-                        route.path, len(route.keys), ",".join(route.models), route.models[0], route.rpm)
+            logger.info(
+                "route=POST %s keys=%d models=%s default=%s rpm_per_key=%d rpd_per_project=%d",
+                route.path, len(route.keys), ",".join(route.models), route.models[0], route.rpm, route.rpd,
+            )
             if route.upstream_model:
                 logger.info("route=%s model=%s upstream_model=%s", route.path, route.models[0], route.upstream_model)
         async with httpx.AsyncClient(timeout=config.timeout, transport=transport, follow_redirects=False, trust_env=False) as client:

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import chromadb
+from chromadb.errors import NotFoundError
 
 from app.core.config import settings
 from app.services.rag.chunker import Chunk, split_into_articles
@@ -59,8 +60,13 @@ class VectorStore:
             self._client = chromadb.PersistentClient(path=str(path))
         self._collection = self._client.get_or_create_collection(collection, metadata={"hnsw:space": "cosine"})
 
-    def count(self) -> int:
-        return self._collection.count()
+    def count(self, collection: str | None = None) -> int:
+        if collection is None or collection == self.collection_name:
+            return self._collection.count()
+        try:
+            return self._client.get_collection(collection).count()
+        except NotFoundError:
+            return 0
 
     @property
     def source_hash(self) -> str | None:

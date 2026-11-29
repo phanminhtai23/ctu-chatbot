@@ -186,6 +186,10 @@ class Retriever:
     def knowledge(self) -> KnowledgeStore | None:
         return self._knowledge
 
+    def retrieve_articles(self, articles: tuple[int, ...]) -> list[Hit]:
+        """Đọc các Điều đã biết theo số Điều, không cần embedding."""
+        return [hit for article in articles if (hit := self._store.get_article(article)) is not None]
+
     def retrieve_knowledge(self, question: str) -> list[KbHit]:
         """Các mục kiến thức bổ sung (hỏi-đáp do admin nhập) khớp với câu hỏi, từ cao xuống thấp."""
         if self._knowledge is None or self._knowledge.count() == 0:

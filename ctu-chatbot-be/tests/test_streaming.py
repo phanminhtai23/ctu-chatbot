@@ -5,13 +5,17 @@ import uuid
 import anyio
 import pytest
 from starlette.requests import ClientDisconnect
+from langgraph.checkpoint.memory import InMemorySaver
 
+from app.api.deps import get_chat_graph
 from app.api.v1.conversations import stream_response
 from app.core.config import settings
 from app.models import Conversation, User
 from app.schemas.conversation import SendMessageIn
+from app.services.chat.graph import build_chat_graph
 from app.services.chat.queue import get_turn_queue
 from app.services.llm.gemini import LLMError, LLMNotConfigured, LLMUnavailable
+from app.services.rag.store import Hit
 
 
 def parse_sse(text: str) -> list[tuple[str, dict]]:
@@ -102,6 +106,45 @@ def test_stream_keeps_memory_across_turns(client, auth_headers, fake_llm):
     _stream(client, auth_headers, conv_id, "Tên tôi là An")
     _stream(client, auth_headers, conv_id, "Tôi tên gì?")
     assert "Tên tôi là An" in [m.content for m in fake_llm.calls[1]]
+
+
+def test_gpa_followup_asks_for_credit_counts_then_projects_without_gemini(client, auth_headers, fake_llm):
+    class ArticleLookup:
+        def retrieve(self, _question):
+            pytest.fail("A recognized GPA projection must not call semantic search")
+
+        def retrieve_articles(self, articles):
+            return [Hit(number, f"Tiêu đề Điều {number}", "", "", 1.0, explicit=True) for number in articles]
+
+    graph = build_chat_graph(fake_llm, InMemorySaver(), ArticleLookup())
+    client.app.dependency_overrides[get_chat_graph] = lambda: graph
+    conv_id = _new_conversation(client, auth_headers)
+
+    def reply(question):
+        response = _stream(client, auth_headers, conv_id, question)
+        assert response.status_code == 200
+        events = parse_sse(response.text)
+        assert events[0][0] == "start" and events[-1][0] == "done"
+        message = events[-1][1]["assistant_message"]
+        assert "".join(data["text"] for kind, data in events if kind == "token") == message["content"]
+        assert message["first_token_seconds"] >= 0
+        return message
+
+    initial = reply("Chương trình 151 tín chỉ, tôi đã học 100 chỉ với ĐTBCTL 3,40. Có thể đạt xuất sắc không?")
+    assert "3,60" in initial["content"] and "Nếu tất cả số tín chỉ" in initial["content"]
+
+    clarified = reply("trong 100 chỉ đầu đã tính luôn các học phần điều kiện, tôi có 3 môn điểm M đã tính vào đó luôn")
+    assert "số môn điểm M" in clarified["content"]
+    assert "bao nhiêu tín chỉ" in clarified["content"]
+    assert "tối đa" not in clarified["content"]
+    assert {source["article"] for source in clarified["sources"]} == {22, 24}
+
+    calculated = reply("Trong 100 chỉ đã học có 3 tín chỉ không tính điểm, cả chương trình có 3 tín chỉ không tính điểm.")
+    assert "(97 × 3,40 + 51 × 4,0) ÷ 148 ≈ **3,61**" in calculated["content"]
+    assert "3,98/4,00" in calculated["content"]
+    assert "3,92" not in calculated["content"] and "3,68" not in calculated["content"]
+    assert {source["article"] for source in calculated["sources"]} == {22, 24, 34}
+    assert fake_llm.calls == []
 
 
 @pytest.mark.parametrize("at", ["headers", "token", "done"])

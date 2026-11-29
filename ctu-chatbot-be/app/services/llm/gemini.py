@@ -9,12 +9,13 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.core.config import settings
-from app.services.llm.key_pool import KeyPool
+from app.services.llm.key_pool import REQUEST_WINDOW_SECONDS, GeminiKeyQueue
 
 logger = logging.getLogger("app.llm")
 
 INVALID_KEY_COOLDOWN = 3600  # key sai/bị thu hồi: bỏ qua 1 giờ rồi thử lại (phòng khi bạn vừa sửa key)
 DAILY_QUOTA_MAX_COOLDOWN = 24 * 60 * 60
+FIXED_SAMPLING_MODELS = {"gemini-3.5-flash-lite", "gemini-3.6-flash"}
 
 
 class LLMNotConfigured(Exception):
@@ -99,10 +100,10 @@ def retry_delay_seconds(exc: BaseException, default: int) -> int:
 
 
 class GeminiClient:
-    """Gọi Gemini bằng nhiều API key: hết hạn mức (429) thì xoay sang key kế tiếp rồi gọi lại."""
+    """Xoay key Gemini theo FIFO, cho nghỉ trước khi vượt quota phút."""
 
-    def __init__(self, keys: list[str], model: str, timeout: float, cooldown: int):
-        self._pool = KeyPool(keys)
+    def __init__(self, keys: list[str], model: str, timeout: float, cooldown: int, *, rpm: int = 15):
+        self._pool = GeminiKeyQueue(keys, rpm=rpm)
         self._model = model
         self._timeout = timeout
         self._cooldown = cooldown
@@ -110,98 +111,94 @@ class GeminiClient:
 
     @classmethod
     def from_settings(cls) -> "GeminiClient":
-        return cls(
+        client = cls(
             keys=settings.gemini_api_keys,
             model=settings.llm_model,
             timeout=settings.llm_timeout_seconds,
             cooldown=settings.llm_key_cooldown_seconds,
+            rpm=settings.gemini_quota_rpm_per_project,
         )
+        logger.info("Gemini key queue initialized | available=%d", len(client._pool))
+        return client
 
     def _client(self, idx: int, key: str) -> ChatGoogleGenerativeAI:
         if idx not in self._clients:
+            model_name = re.sub(r"-\d{3}$", "", self._model.lower().rsplit("/", 1)[-1])
+            sampling = {} if model_name in FIXED_SAMPLING_MODELS else {"temperature": 0.2}
             # max_retries=0: tự xử lý 429 bằng cách đổi key, không để langchain ngủ rồi thử lại cùng key.
             self._clients[idx] = ChatGoogleGenerativeAI(
                 model=self._model,
                 google_api_key=key,
                 max_retries=0,
                 timeout=self._timeout,
-                temperature=0.2,
+                **sampling,
             )
         return self._clients[idx]
 
     # Báo cho đồ thị chat biết client này gọi được công cụ (xem app.services.chat.tooling).
     supports_tools = True
 
+    def _request_keys(self) -> Iterator[tuple[int, str]]:
+        if len(self._pool) == 0:
+            raise LLMNotConfigured("No GEMINI_API_KEY_* is set")
+        tried: set[int] = set()
+        while (key := self._pool.take(tried)) is not None:
+            tried.add(key[0])
+            yield key
+        raise LLMUnavailable(retry_after=max(1, math.ceil(self._pool.seconds_until_available())))
+
     def stream(self, messages: Sequence[BaseMessage], tools: Sequence | None = None) -> Iterator[AIMessageChunk]:
         """Trả lời từng đoạn. Xoay key được khi lỗi xảy ra trước đoạn đầu tiên (lúc đó chưa gửi gì cho
         người dùng); lỗi giữa chừng thì không đổi key được nên báo LLMError."""
-        if len(self._pool) == 0:
-            raise LLMNotConfigured("No GEMINI_API_KEY_* is set")
-
-        for idx, key in self._pool.candidates(round_robin=True):
-            model = self._client(idx, key)
-            if tools:
-                model = model.bind_tools(list(tools))
-            chunks = model.stream(list(messages))
+        for idx, key in self._request_keys():
+            cooldown = 0
+            started = False
             try:
-                first = next(chunks)
-            except StopIteration:
-                self._pool.mark_ok(idx)
-                return
+                model = self._client(idx, key)
+                if tools:
+                    model = model.bind_tools(list(tools))
+                chunks = model.stream(list(messages))
+                try:
+                    for chunk in chunks:
+                        started = True
+                        yield chunk
+                finally:
+                    close = getattr(chunks, "close", None)
+                    if close is not None:
+                        close()
             except Exception as exc:  # noqa: BLE001
-                if self._handle_key_error(idx, exc):
+                cooldown = self._key_cooldown(idx, exc)
+                if not started and cooldown:
                     continue
                 raise LLMError(_error_text(exc)) from exc
-
-            self._pool.mark_ok(idx)
-            yield first
-            try:
-                yield from chunks
-            except Exception as exc:  # noqa: BLE001
-                self._handle_key_error(idx, exc)  # nếu do hết hạn mức thì cho key nghỉ cho lần sau
-                raise LLMError(_error_text(exc)) from exc
+            finally:
+                self._pool.release(idx, cooldown)
             return
 
-        raise LLMUnavailable(retry_after=max(1, int(self._pool.seconds_until_available()) + 1))
-
-    def _handle_key_error(self, idx: int, exc: Exception) -> bool:
-        """Cho key nghỉ nếu lỗi do key. Trả True nếu nên thử key kế tiếp."""
+    def _key_cooldown(self, idx: int, exc: Exception) -> int:
         kind = classify_error(exc)
         if kind == "rate_limited":
-            wait = retry_delay_seconds(exc, self._cooldown)
-            logger.warning("Gemini key #%d hết hạn mức, nghỉ %ds và chuyển key khác", idx + 1, wait)
-            self._pool.block(idx, wait)
-            return True
+            wait = max(REQUEST_WINDOW_SECONDS, retry_delay_seconds(exc, self._cooldown))
+            logger.warning("Gemini key #%d hết hạn mức, nghỉ %ds", idx + 1, wait)
+            return wait
         if kind == "invalid_key":
             logger.error("Gemini key #%d bị từ chối (sai/hết hạn/không đủ quyền), bỏ qua %ds", idx + 1, INVALID_KEY_COOLDOWN)
-            self._pool.block(idx, INVALID_KEY_COOLDOWN)
-            return True
+            return INVALID_KEY_COOLDOWN
         logger.exception("Gemini lỗi không liên quan tới key")
-        return False
+        return 0
 
     def invoke(self, messages: Sequence[BaseMessage]) -> AIMessage:
-        if len(self._pool) == 0:
-            raise LLMNotConfigured("No GEMINI_API_KEY_* is set")
-
-        for idx, key in self._pool.candidates(round_robin=True):
+        for idx, key in self._request_keys():
+            cooldown = 0
             try:
                 reply = self._client(idx, key).invoke(list(messages))
             except Exception as exc:  # noqa: BLE001 - phân loại rồi quyết định đổi key hay báo lỗi
-                kind = classify_error(exc)
-                if kind == "rate_limited":
-                    wait = retry_delay_seconds(exc, self._cooldown)
-                    logger.warning("Gemini key #%d hết hạn mức, nghỉ %ds và chuyển key khác", idx + 1, wait)
-                    self._pool.block(idx, wait)
+                cooldown = self._key_cooldown(idx, exc)
+                if cooldown:
                     continue
-                if kind == "invalid_key":
-                    logger.error("Gemini key #%d bị từ chối (sai/hết hạn/không đủ quyền), bỏ qua %ds", idx + 1, INVALID_KEY_COOLDOWN)
-                    self._pool.block(idx, INVALID_KEY_COOLDOWN)
-                    continue
-                logger.exception("Gemini lỗi không liên quan tới key")
                 raise LLMError(_error_text(exc)) from exc
-            self._pool.mark_ok(idx)
+            finally:
+                self._pool.release(idx, cooldown)
             if not isinstance(reply, AIMessage):
                 raise LLMError(f"Unexpected reply type {type(reply).__name__}")
             return reply
-
-        raise LLMUnavailable(retry_after=max(1, int(self._pool.seconds_until_available()) + 1))

@@ -3,7 +3,7 @@
 import uuid
 
 import pytest
-from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.services.chat.gpa_assist import build_gpa_report, looks_like_gpa_question, parse_facts
@@ -146,6 +146,12 @@ def test_gate_requires_keyword_and_digit():
     assert not looks_like_gpa_question([HumanMessage(content="Học phí 2 học kỳ liên tiếp thì sao?")])  # không có từ khoá điểm
 
 
+def test_gpa_extraction_gate_skips_a_new_topic_but_accepts_an_answer_with_a_number():
+    earlier = HumanMessage(content="Chương trình 151 TC, đã học 100 TC, ĐTBCTL 3,4.")
+    assert not looks_like_gpa_question([earlier, HumanMessage(content="Cho mình hỏi cách đổi email sinh viên?")])
+    assert looks_like_gpa_question([earlier, HumanMessage(content="3")])
+
+
 class ScriptedLLM:
     """Lượt gọi đầu (trích số liệu) trả JSON; lượt sau (trả lời) ghi lại prompt hệ thống."""
 
@@ -163,7 +169,7 @@ def test_graph_puts_the_computed_result_into_the_prompt():
     llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.2, "target_rank": "xuất sắc"}')
     graph = build_chat_graph(llm, InMemorySaver())
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    graph.invoke({"messages": [HumanMessage(content="CT 151 TC, đã học 100 TC, ĐTBCTL 3,2, có đạt xuất sắc không?")]}, config)
+    graph.invoke({"messages": [HumanMessage(content="Toàn khóa yêu cầu 151 TC, đã học 100 TC, ĐTBCTL 3,2, có đạt xuất sắc không?")]}, config)
 
     assert len(llm.calls) == 2  # 1 lần trích số liệu + 1 lần trả lời
     answer_prompt = str(llm.calls[1][0].content)
@@ -187,6 +193,19 @@ def test_graph_survives_garbage_extraction():
     result = graph.invoke({"messages": [HumanMessage(content="Mình học 100 TC, điểm tb 3.2")]}, config)
     assert result["messages"][-1].content == "ok"
     assert "đã tính bằng máy tính, chính xác" not in str(llm.calls[1][0].content)
+
+
+def test_extraction_ignores_bot_guesses_and_does_not_assume_missing_credits():
+    llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.4, "excluded_done": 8}')
+    history = [
+        HumanMessage(content="Chương trình 151 TC, đã học 100 TC, ĐTBCTL 3,4."),
+        AIMessage(content="Tôi đoán tổng có 8 tín chỉ không tính điểm, bạn đạt tối đa 3,92."),
+        HumanMessage(content="Trong số đã học có 8 tín chỉ học phần điều kiện."),
+    ]
+    report = build_gpa_report(llm, history)
+    assert "3,92" not in str(llm.calls[0][1].content)
+    assert "CHƯA ĐỦ SỐ LIỆU" in report
+    assert "TỐI ĐA" not in report
 
 
 def test_extraction_failure_does_not_break_the_chat():

@@ -15,6 +15,7 @@ from app.services.chat import scope
 from app.services.chat import route_catalog
 from app.services.chat.attachments import ATTACHMENT_INTRO, build_llm_history, has_attachments
 from app.services.chat.gpa_assist import build_gpa_report
+from app.services.chat.gpa_projection import projection_answer
 from app.services.chat.tooling import stream_with_tools
 from app.services.chat.text import message_text
 from app.services.llm.gemini import LLMError
@@ -39,6 +40,7 @@ Cách trả lời:
 - Khi bạn đưa số liệu cụ thể (điểm, số tín chỉ, khoá...): tính từng bước, ghi rõ phép tính và kết quả cuối cùng; đối chiếu bảng quy đổi/xếp loại trong NGỮ CẢNH. Điểm số hệ 4 lấy theo bảng quy đổi điểm chữ trong quy định.
 - Nếu cuối prompt có phần "KẾT QUẢ TÍNH SẴN" thì đó là kết quả đã tính/kiểm tra bằng máy (điểm trung bình, hạng tốt nghiệp, cảnh báo học tập, thứ tự học bổng...): dùng NGUYÊN các con số và kết luận trong đó, KHÔNG tự tính lại và không đổi kết luận; chỉ việc diễn giải thật dễ hiểu (nêu rõ giả định nếu có, và hỏi thêm số liệu nếu được yêu cầu).
 - CÔNG CỤ: bạn có `calculate` (tính toán chính xác) và `compare_numbers` (so sánh với ngưỡng). MỌI phép tính (cộng, trừ, nhân, chia, trung bình có trọng số, phần trăm) PHẢI gọi `calculate`; MỌI phép so sánh với một ngưỡng hay giới hạn (vượt quá, dưới, từ...trở lên, tối đa, đúng bằng) PHẢI gọi `compare_numbers`. Không tự tính nhẩm hay tự so sánh. Đúng bằng ngưỡng thì "vượt quá" và "dưới" đều SAI. Nếu đã có "KẾT QUẢ TÍNH SẴN" thì dùng nó, chỉ gọi công cụ cho phần chưa có.
+- Khi cần công cụ, gọi trước khi viết câu trả lời. Gom các phép tính độc lập vào cùng một lượt và dùng lại kết quả đã có.
 - Câu hỏi dạng "có đạt được mục tiêu X không / có thể ... không": TÍNH TRƯỚC giá trị tối đa có thể đạt, rồi MỞ ĐẦU câu trả lời bằng "Có" hoặc "Không" kèm con số đó (ví dụ "Không thể bạn nhé, tối đa chỉ đạt 3,47"). Tuyệt đối không nói mơ hồ kiểu "cần nỗ lực" khi về mặt toán học đã không thể.
   + ĐTBCTL tối đa = (tổng điểm hệ 4 hiện có + số TC còn lại × 4,0) / tổng số TC. Điểm trung bình cần đạt ở phần còn lại = (mục tiêu × tổng TC − tổng điểm hệ 4 hiện có) / số TC còn lại; nếu kết quả lớn hơn 4,0 thì mục tiêu không thể đạt chỉ bằng phần còn lại.
   + Nếu không thể chỉ bằng phần còn lại thì nói rõ cách duy nhất là học cải thiện điểm (điểm cũ được thay bằng điểm cao nhất), và ước lượng cần bù thêm bao nhiêu điểm hệ 4 (mỗi TC nâng từ C lên A được thêm 2,0 điểm).
@@ -53,7 +55,8 @@ Cách trả lời:
 - TÍNH ĐTBCTL / HẠNG TỐT NGHIỆP / KHẢ NĂNG ĐẠT MỤC TIÊU phải dựa trên số TC ĐƯỢC TÍNH ĐIỂM, không phải tổng TC:
   + C = số TC đã tích lũy mà được tính vào ĐTBCTL; T = tổng TC của chương trình được tính vào ĐTBCTL. CẢ HAI đều phải LOẠI các học phần điều kiện (GDQP&AN, GDTC, Ngoại ngữ căn bản, Tin học căn bản) và các học phần điểm M, W, I, F (Điều 7 khoản 6, Điều 22, Điều 24).
   + Người dùng thường chỉ nói tổng TC (ví dụ 151) và số TC đã học (ví dụ 100) mà chưa nói đã loại học phần điều kiện/điểm M hay chưa. Khi đó: (1) vẫn trả lời ngay theo giả định "mọi TC đều được tính điểm" và nói rõ giả định này; (2) cho họ công thức nhanh: ĐTBCTL tối đa = 4,0 − (4,0 − ĐTBCTL hiện tại) × C / T; (3) hỏi đúng hai con số cần thêm: "Trong số TC đã học có bao nhiêu TC là học phần điều kiện hoặc điểm M (không tính vào ĐTBCTL)?" và "Tổng TC học phần điều kiện của chương trình là bao nhiêu?" để mình tính lại chính xác.
-  + Khi người dùng đã cho hai con số đó (kể cả ở tin nhắn sau), TÍNH LẠI: C = số TC đã học − số TC không tính điểm; T = tổng TC chương trình − tổng TC học phần điều kiện; số TC còn lại = T − C; rồi áp dụng công thức ở trên và nêu kết luận mới (có thể giống hoặc khác kết luận trước, nói rõ).
+  + Nếu họ nói tổng đã bao gồm học phần không tính điểm nhưng thiếu số TC cần loại ở một trong hai phần, hỏi lại số TC còn thiếu; không dự phóng chính xác khi chưa đủ số liệu. Số môn điểm M không phải số TC, và không trừ lặp một học phần vừa là điều kiện vừa có điểm M.
+  + Khi người dùng đã cho hai số TC cần loại, TÍNH LẠI: C = số TC đã học − số TC không tính điểm trong phần đã học; T = tổng TC chương trình − số TC không tính điểm trong tổng đó; số TC tính điểm còn lại = T − C. Dùng máy tính và nêu một kết quả nhất quán.
 - Luôn ghi rõ số Điều bạn dựa vào theo dạng "Điều 24" để hệ thống gắn tham chiếu cho người dùng; không nhắc tới Điều mà bạn không dùng.
 - XÉT HỌC BỔNG KHUYẾN KHÍCH HỌC TẬP (Điều 9): làm đúng THỨ TỰ sau, không được so sánh ĐTBCHK ngay từ đầu.
   + Bước 1, xác định MỨC học bổng của từng sinh viên (phải đạt CẢ HAI tiêu chí của mức đó): mức xuất sắc = ĐTBCHK loại xuất sắc (từ 3,60) VÀ ĐRL loại xuất sắc; mức giỏi = ĐTBCHK từ loại giỏi (từ 3,20) VÀ ĐRL từ loại tốt trở lên; mức khá = ĐTBCHK và ĐRL từ loại khá trở lên. ĐTBCHK cao mà ĐRL thấp hơn tiêu chuẩn thì bị tụt xuống mức thấp hơn.
@@ -227,8 +230,80 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
             route_nodes = [fallback_node] if fallback_node else []
 
         hits: list = []
+        kb_hits: list = []
         route = scope.REGULATION
         route_node: dict | None = None
+        tool_log: list[dict] = []
+        web: WebSearchSession | None = None
+
+        def emit(text: str) -> None:
+            nonlocal first_token_seconds
+            if first_token_seconds is None:
+                first_token_seconds = round(time.monotonic() - turn_started, 1)
+                lap("token_dau")
+            writer({"token": text})
+
+        def finish(answer: str) -> dict:
+            lap("sinh_cau_tra_loi")
+            logger.info(
+                "Thời gian lượt chat (giây): %s | tổng=%.2f | tuyến=%s",
+                " ".join(f"{name}={value}" for name, value in steps.items()),
+                time.monotonic() - started,
+                route,
+            )
+            reply = AIMessage(
+                content=answer,
+                additional_kwargs={
+                    "created_at": now_iso(),
+                    "first_token_seconds": first_token_seconds,
+                    "duration_seconds": round(time.monotonic() - started, 1),
+                    # `retrieved`: các Điều đã đưa cho LLM làm ngữ cảnh (để kiểm thử/gỡ lỗi).
+                    # `sources`: các Điều câu trả lời thực sự nhắc tới, hiện cho người dùng làm tham chiếu.
+                    "retrieved": [{"article": h.article, "title": h.title} for h in hits],
+                    # Các mục kiến thức bổ sung đã đưa cho LLM (để kiểm thử/gỡ lỗi).
+                    "knowledge": [{"id": k.id, "question": k.question, "score": k.score} for k in kb_hits],
+                    "sources": (
+                        web.sources_for(answer)
+                        if web is not None
+                        else [
+                            {
+                                **source,
+                                "document_url": (
+                                    f"/api/v1/documents/catalog/{route_node['document_slug']}/"
+                                    f"{route_node['version']}/source"
+                                ),
+                            }
+                            for source in cited_sources(answer, hits)
+                        ]
+                        if route_node and route_node.get("document_slug") and route_node.get("version")
+                        else cited_sources(answer, hits)
+                    ),
+                    # Tuyến đã chọn (regulation | external | offtopic | smalltalk), để kiểm thử/gỡ lỗi.
+                    "route": route,
+                    # Các lần gọi công cụ máy tính/so sánh trong lượt này (để kiểm thử/gỡ lỗi).
+                    "tools": tool_log,
+                },
+            )
+            return {"messages": [reply]}
+
+        attached = has_attachments(history)
+        regulation = next(
+            (node for node in route_nodes if node["id"] == scope.REGULATION and node.get("collection") == "qd3266"),
+            None,
+        )
+        projection = projection_answer(history) if regulation is not None and not attached else None
+        if projection:
+            route_node = regulation
+            lap("du_phong_dtbctl")
+            emit(projection)
+            lookup = getattr(retriever, "retrieve_articles", None)
+            if lookup is not None:
+                try:
+                    hits = lookup((22, 24, 34))
+                except Exception:  # noqa: BLE001 - vẫn trả phép tính nếu kho tham chiếu đang lỗi
+                    logger.warning("Không lấy được tham chiếu cho phép tính ĐTBCTL", exc_info=True)
+            return finish(projection)
+
         if retriever is not None:
             try:
                 hits = retriever.retrieve(retrieval_query(history))
@@ -238,7 +313,6 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
         lap("embed+rag")
         kb_hits = retrieve_knowledge(retriever, history) if retriever is not None else []
         lap("kien_thuc_bo_sung")
-        attached = has_attachments(history)
 
         # Guardrail phạm vi: thuộc quy chế (RAG) / ngoài quy chế (tìm web) / không liên quan / xã giao.
         # Không có kho văn bản (retriever) thì không có căn cứ để phân loại: giữ hành vi cũ.
@@ -277,9 +351,7 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
         lap("phan_loai_tuyen")
         logger.info("Tuyến câu hỏi: %s", route)
 
-        tool_log: list[dict] = []
         can_use_tools = getattr(llm, "supports_tools", False)
-        web: WebSearchSession | None = None
         tools: list = list(CALCULATOR_TOOLS)
         if route_node and route_node["kind"] == "document" and route != scope.REGULATION:
             system = build_document_route_prompt(hits, route_node, attached)
@@ -287,6 +359,7 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
         elif route == scope.REGULATION:
             # Phép tính ĐTBCTL/hạng tốt nghiệp làm bằng mã (LLM nhỏ hay chia sai); LLM chỉ diễn giải kết quả.
             calculation = build_gpa_report(llm, history)
+            lap("trich_so_lieu")
             system = build_system_prompt(hits, calculation, kb_hits, attached)
         else:
             hits, calculation, kb_hits = [], "", []  # ngữ cảnh quy chế không liên quan, đưa vào chỉ làm model lạc đề
@@ -301,75 +374,26 @@ def build_chat_graph(llm: ChatModel, checkpointer: BaseCheckpointSaver, retrieve
         can_use_tools = can_use_tools and bool(tools)
 
         def run(msgs: list[BaseMessage], use_tools: bool) -> str:
-            nonlocal first_token_seconds
             # Client nào gọi được công cụ (máy tính, so sánh số) thì dùng vòng lặp công cụ; còn lại stream thẳng.
             answer_stream = stream_with_tools(llm, msgs, tools=tools, tool_log=tool_log) if use_tools else llm.stream(msgs)
             collected: list[str] = []
             for chunk in answer_stream:
                 text = message_text(chunk)
-                if text:
-                    if first_token_seconds is None:
-                        first_token_seconds = round(time.monotonic() - turn_started, 1)
-                        lap("token_dau")  # từ lúc dựng xong prompt tới token đầu tiên của câu trả lời
+                if text and (collected or text.strip()):
                     collected.append(text)
-                    writer({"token": text})  # đẩy từng đoạn ra cho client (chỉ có tác dụng khi stream_mode="custom")
+                    emit(text)
             return "".join(collected)
 
         answer = run(messages, can_use_tools)
-        if not answer.strip() and can_use_tools:
-            # Gemini thỉnh thoảng trả về rỗng (nhất là sau nhiều lượt gọi công cụ). Chưa có chữ nào gửi cho người
-            # dùng nên thử lại được: lần một thử lại bình thường, lần hai không dùng công cụ nhưng đưa sẵn kết quả
-            # các phép tính đã chạy vào prompt.
-            logger.warning("Câu trả lời rỗng sau %d lần gọi công cụ, thử lại", len(tool_log))
+        if not answer.strip() and can_use_tools and not tool_log:
+            logger.warning("Câu trả lời rỗng trước khi chạy công cụ; thử lại một lần")
             answer = run(messages, True)
-            if not answer.strip():
-                done = "\n".join(f"- {entry['result']}" for entry in tool_log)
-                extra = f"\n\nKẾT QUẢ CÔNG CỤ ĐÃ CHẠY (dùng nguyên, không tính lại):\n{done}" if done else ""
-                answer = run([SystemMessage(content=system + extra), *llm_history], False)
+            if not answer.strip() and not tool_log:
+                answer = run(messages, False)
         if not answer.strip():
             raise LLMError("Gemini returned an empty reply (có thể bị chặn nội dung)")
 
-        lap("sinh_cau_tra_loi")
-        logger.info(
-            "Thời gian lượt chat (giây): %s | tổng=%.2f | tuyến=%s",
-            " ".join(f"{name}={value}" for name, value in steps.items()),
-            time.monotonic() - started,
-            route,
-        )
-        reply = AIMessage(
-            content=answer,
-            additional_kwargs={
-                "created_at": now_iso(),
-                "first_token_seconds": first_token_seconds,
-                "duration_seconds": round(time.monotonic() - started, 1),
-                # `retrieved`: các Điều đã đưa cho LLM làm ngữ cảnh (để kiểm thử/gỡ lỗi).
-                # `sources`: các Điều câu trả lời thực sự nhắc tới, hiện cho người dùng làm tham chiếu.
-                "retrieved": [{"article": h.article, "title": h.title} for h in hits],
-                # Các mục kiến thức bổ sung đã đưa cho LLM (để kiểm thử/gỡ lỗi).
-                "knowledge": [{"id": k.id, "question": k.question, "score": k.score} for k in kb_hits],
-                "sources": (
-                    web.sources_for(answer)
-                    if web is not None
-                    else [
-                        {
-                            **source,
-                            "document_url": (
-                                f"/api/v1/documents/catalog/{route_node['document_slug']}/"
-                                f"{route_node['version']}/source"
-                            ),
-                        }
-                        for source in cited_sources(answer, hits)
-                    ]
-                    if route_node and route_node.get("document_slug") and route_node.get("version")
-                    else cited_sources(answer, hits)
-                ),
-                # Tuyến đã chọn (regulation | external | offtopic | smalltalk), để kiểm thử/gỡ lỗi.
-                "route": route,
-                # Các lần gọi công cụ máy tính/so sánh trong lượt này (để kiểm thử/gỡ lỗi).
-                "tools": tool_log,
-            },
-        )
-        return {"messages": [reply]}
+        return finish(answer)
 
     builder = StateGraph(MessagesState)
     builder.add_node("generate", generate)

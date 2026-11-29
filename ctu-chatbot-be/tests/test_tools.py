@@ -180,7 +180,7 @@ class ToolLLM:
         self.seen.append(list(messages))
         self.tools_seen.append([t.name for t in tools] if tools else [])
         results = [m.content for m in messages if isinstance(m, ToolMessage)]
-        if (not results or self.loops_forever) and self.calls:
+        if tools and (not results or self.loops_forever) and self.calls:
             yield AIMessageChunk(
                 content="",
                 tool_call_chunks=[
@@ -241,11 +241,53 @@ def test_calculator_error_is_reported_back_to_the_model():
     assert "LỖI: Chia cho 0" in text
 
 
-def test_model_that_never_stops_calling_tools_is_cut_off():
+def test_repeated_request_reuses_the_tool_result_and_goes_straight_to_summary():
     llm = ToolLLM(loops_forever=True)
     text, log = run(llm)
-    assert text == ""  # không có chữ nào
-    assert len(llm.seen) == MAX_TOOL_ROUNDS + 1
+    assert text.strip().startswith("Kết quả:")
+    assert len(log) == 1
+    assert len(llm.seen) == 3 and llm.tools_seen[-1] == []
+    assert "13/6 = 2,1667" in llm.seen[-1][-1].content
+
+
+class AlwaysCallsNewTool:
+    supports_tools = True
+
+    def __init__(self, summary="Tổng hợp xong"):
+        self.summary = summary
+        self.tool_requests = 0
+        self.summary_messages: list = []
+
+    def stream(self, messages, tools=None):
+        if tools:
+            self.tool_requests += 1
+            expression = f"{self.tool_requests}*2"
+            yield AIMessageChunk(content="", tool_calls=[
+                {"name": "calculate", "args": {"expression": expression}, "id": expression},
+            ])
+        else:
+            self.summary_messages.append(messages)
+            yield AIMessageChunk(content=self.summary)
+
+
+def test_graph_stops_after_four_tool_rounds_and_summarizes_once():
+    llm = AlwaysCallsNewTool()
+    assert ask_graph(llm) == llm.summary
+    assert llm.tool_requests == MAX_TOOL_ROUNDS
+    assert len(llm.summary_messages) == 1
+    data = llm.summary_messages[0][-1].content
+    assert "1*2 = 2" in data and "4*2 = 8" in data
+    assert "5*2" not in data
+
+
+def test_graph_does_not_restart_the_tool_loop_when_final_summary_is_empty():
+    from app.services.llm.gemini import LLMError
+
+    llm = AlwaysCallsNewTool(summary=" ")
+    with pytest.raises(LLMError):
+        ask_graph(llm)
+    assert llm.tool_requests == MAX_TOOL_ROUNDS
+    assert len(llm.summary_messages) == 1
 
 
 # =====================================================================================================

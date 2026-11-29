@@ -17,7 +17,7 @@ from typing import Protocol
 from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
 
 from app.services.chat.text import message_text
-from app.services.grades import GpaFacts, analyze, format_report
+from app.services.grades import GPA_EXCLUSION_QUESTION, GpaFacts, analyze, format_report
 from app.services.grades_courses import Course, format_courses_report, make_course
 from app.services.rules import (
     GraduationFacts,
@@ -45,9 +45,10 @@ _RULE_KEYWORDS = re.compile(
 )
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 _ARTICLE_REF = re.compile(r"(?:điều|khoản|điểm)\s+\d+\w?", re.IGNORECASE)
+_FOLLOW_UP = re.compile(r"tính lại|giữ mức|(?:đều|toàn) (?:đạt |được )?[abcd]\b", re.IGNORECASE)
 _TRANSCRIPT_MESSAGES = 6
 
-EXTRACT_PROMPT = """Bạn là bộ trích xuất số liệu. Đọc cuộc trò chuyện giữa sinh viên và chatbot rồi trả về DUY NHẤT một đối tượng JSON (không giải thích, không markdown) với các khoá dưới đây. Chưa nói thì để null (hoặc [] với danh sách); KHÔNG bịa số liệu.
+EXTRACT_PROMPT = """Bạn là bộ trích xuất số liệu. Đọc các tin nhắn của sinh viên rồi trả về DUY NHẤT một đối tượng JSON (không giải thích, không markdown) với các khoá dưới đây. Chưa nói thì để null (hoặc [] với danh sách); KHÔNG bịa số liệu.
 
 A. Khả năng đạt mục tiêu điểm:
 - "total_credits": tổng số tín chỉ của chương trình đào tạo (số), hoặc null
@@ -56,7 +57,8 @@ A. Khả năng đạt mục tiêu điểm:
 - "target_gpa": mức điểm mục tiêu thang 4 nếu sinh viên nêu bằng số (số), hoặc null
 - "target_rank": hạng tốt nghiệp mục tiêu, một trong "xuất sắc", "giỏi", "khá", "trung bình", hoặc null
 - "excluded_done": số tín chỉ TRONG PHẦN ĐÃ HỌC mà sinh viên nói là học phần điều kiện/điểm M/không tính vào điểm trung bình (số), hoặc null nếu chưa nói
-- "excluded_total": tổng số tín chỉ học phần điều kiện của CẢ chương trình nếu sinh viên nói (số), hoặc null nếu chưa nói
+- "excluded_total": tổng số tín chỉ không tính vào ĐTBCTL nằm trong tổng tín chỉ CẢ chương trình mà sinh viên nêu (số), hoặc null nếu chưa nói
+Hai trường excluded chỉ nhận số TÍN CHỈ sinh viên nêu rõ. Số MÔN không phải số tín chỉ. Không suy ra số của cả chương trình từ số của phần đã học. Nếu cùng một học phần vừa là học phần điều kiện vừa có điểm M thì chỉ tính tín chỉ của nó một lần.
 - "courses": danh sách các học phần cụ thể sinh viên liệt kê để tính điểm trung bình (mảng, [] nếu không có). Mỗi phần tử: {"name": tên hoặc null, "credits": số tín chỉ, "letter": điểm chữ "A","B+","B","C+","C","D+","D","F","M","I","W" hoặc null, "score10": điểm thang 10 hoặc null, "is_condition": true nếu là học phần điều kiện (GDQP&AN, GDTC, Ngoại ngữ căn bản, Tin học căn bản), "is_gdtc": true nếu là Giáo dục thể chất}
 
 B. "graduation": đối tượng hoặc null. CHỈ khi câu hỏi về HẠNG TỐT NGHIỆP / tốt nghiệp loại gì / bị giảm hạng. Khoá: "gpa" (ĐTBCTL toàn khóa), "total_credits" (tổng TC quy định của chương trình), "f_credits" (tổng TC học phần bị điểm F, KHÔNG tính F của học phần đăng ký học CẢI THIỆN), "improvement_f_credits" (TC F của học phần học cải thiện), "severe_discipline" (true nếu từng bị kỷ luật từ mức cảnh cáo cấp Trường trở lên, gồm đình chỉ và buộc thôi học; false nếu nói rõ chưa bị kỷ luật hoặc chỉ bị khiển trách; null nếu không nói).
@@ -74,7 +76,13 @@ class ChatModel(Protocol):
 
 def looks_like_gpa_question(history: list[BaseMessage]) -> bool:
     """Rẻ và bảo thủ: có từ khoá và đủ con số trong các tin người dùng gần nhất."""
-    recent = " ".join(message_text(m) for m in history if isinstance(m, HumanMessage))[-1500:]
+    questions = [message_text(message) for message in history if isinstance(message, HumanMessage)]
+    if not questions:
+        return False
+    latest = questions[-1].strip()
+    if not (_KEYWORDS.search(latest) or _RULE_KEYWORDS.search(latest) or _FOLLOW_UP.search(latest) or _NUMBER.fullmatch(latest)):
+        return False  # không gọi trích số liệu chỉ vì một lượt cũ từng hỏi về tính điểm
+    recent = " ".join(questions)[-1500:]
     # "Điều 14" không phải số liệu điểm.
     numbers = _NUMBER.findall(_ARTICLE_REF.sub(" ", recent))
     if _RULE_KEYWORDS.search(recent) and len(numbers) >= 1:
@@ -218,7 +226,7 @@ def parse_students(raw: str) -> list[Student]:
     return students
 
 
-def build_report_from_extraction(raw: str) -> str:
+def build_report_from_extraction(raw: str, *, exclusions_mentioned: bool = False) -> str:
     """Ghép các khối "KẾT QUẢ TÍNH SẴN" từ phản hồi trích số liệu (rỗng nếu không có gì áp dụng được)."""
     blocks: list[str] = []
 
@@ -228,9 +236,12 @@ def build_report_from_extraction(raw: str) -> str:
 
     facts = parse_facts(raw)
     if facts is not None:
-        result = analyze(facts)
-        if result is not None:
-            blocks.append(format_report(facts, result))
+        if facts.missing_exclusion_count or (exclusions_mentioned and facts.assumed_all_counted):
+            blocks.append("CHƯA ĐỦ SỐ LIỆU DỰ PHÓNG ĐTBCTL. Không giả định số tín chỉ bị loại. Hỏi lại theo nội dung sau:\n" + GPA_EXCLUSION_QUESTION)
+        else:
+            result = analyze(facts)
+            if result is not None:
+                blocks.append(format_report(facts, result))
 
     graduation = parse_graduation(raw)
     if graduation is not None:
@@ -253,10 +264,8 @@ def build_gpa_report(llm: ChatModel, history: list[BaseMessage]) -> str:
     """Khối kết quả tính sẵn cho prompt, hoặc chuỗi rỗng nếu không áp dụng/không đủ số liệu."""
     if not looks_like_gpa_question(history):
         return ""
-    transcript = "\n".join(
-        f"{'Sinh viên' if isinstance(m, HumanMessage) else 'Chatbot'}: {message_text(m)}"
-        for m in history[-_TRANSCRIPT_MESSAGES:]
-    )
+    human_texts = [message_text(message) for message in history if isinstance(message, HumanMessage)]
+    transcript = "\n".join(f"Sinh viên: {text}" for text in human_texts[-_TRANSCRIPT_MESSAGES:])
     try:
         raw = "".join(
             message_text(chunk)
@@ -266,7 +275,8 @@ def build_gpa_report(llm: ChatModel, history: list[BaseMessage]) -> str:
         logger.exception("Không trích được số liệu điểm; bot sẽ tự trả lời không có kết quả tính sẵn")
         return ""
     try:
-        return build_report_from_extraction(raw)
+        exclusions_mentioned = bool(re.search(r"học phần điều kiện|môn điều kiện|điểm m\b|không tính (?:vào )?đtbctl", transcript, re.IGNORECASE))
+        return build_report_from_extraction(raw, exclusions_mentioned=exclusions_mentioned)
     except Exception:  # noqa: BLE001 - số liệu trích sai kiểu không được làm hỏng cả lượt chat
         logger.exception("Không dựng được kết quả tính sẵn từ số liệu đã trích")
         return ""

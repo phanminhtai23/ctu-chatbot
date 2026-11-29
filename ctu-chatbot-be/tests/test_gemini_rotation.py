@@ -1,5 +1,8 @@
 import os
+import warnings
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from threading import Barrier
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -15,7 +18,7 @@ from app.services.llm.gemini import (
     classify_error,
     retry_delay_seconds,
 )
-from app.services.llm.key_pool import KeyPool
+from app.services.llm.key_pool import GeminiKeyQueue, KeyPool
 from tests.fakes import FakeApiError
 
 RATE_LIMIT = FakeApiError(429, "429 RESOURCE_EXHAUSTED. Quota exceeded for metric")
@@ -57,16 +60,28 @@ class FakeModel:
             yield AIMessageChunk(content=item)
 
 
-def make_client(monkeypatch, keys, script, clock=None, cooldown=60):  # script: key -> chuỗi | lỗi | [đoạn, ...]
+def make_client(monkeypatch, keys, script, clock=None, cooldown=60, rpm=15):  # script: key -> chuỗi | lỗi | [đoạn, ...]
     log: list[str] = []
-    client = GeminiClient(keys=keys, model="m", timeout=5, cooldown=cooldown)
+    client = GeminiClient(keys=keys, model="m", timeout=5, cooldown=cooldown, rpm=rpm)
     if clock is not None:
-        client._pool = KeyPool(keys, clock=clock)
+        client._pool = GeminiKeyQueue(keys, rpm=rpm, clock=clock)
     monkeypatch.setattr(client, "_client", lambda idx, key: FakeModel(key, script, log))
     return client, log
 
 
 MESSAGES = [HumanMessage("xin chào")]
+
+
+@pytest.mark.parametrize("model", ["gemini-3.5-flash-lite", "models/gemini-3.6-flash-001", "gemini-3.5-flash"])
+def test_gemini_request_only_sets_temperature_for_supported_models(model):
+    client = GeminiClient(keys=["test"], model=model, timeout=5, cooldown=60)
+    sdk = client._client(0, "test")
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        request = sdk._prepare_request(MESSAGES)
+    expected = 0.2 if model == "gemini-3.5-flash" else None
+    assert request["config"].temperature == expected
+    assert not any("fixed sampling defaults" in str(item.message) for item in captured)
 
 
 def test_classify_error():
@@ -115,13 +130,13 @@ def test_distributes_requests_across_keys(monkeypatch):
     assert log == ["k1", "k2"]
 
 
-def test_rotates_to_next_key_when_rate_limited_and_stays_there(monkeypatch):
+def test_rate_limited_key_is_skipped_and_next_success_moves_to_the_tail(monkeypatch):
     client, log = make_client(monkeypatch, ["k1", "k2", "k3"], {"k1": RATE_LIMIT, "k2": "ok2", "k3": "ok3"})
     assert client.invoke(MESSAGES).content == "ok2"
     assert log == ["k1", "k2"]
     log.clear()
-    assert client.invoke(MESSAGES).content == "ok2"  # k1 đang nghỉ nên không gọi lại
-    assert log == ["k2"]
+    assert client.invoke(MESSAGES).content == "ok3"  # k1 đang nghỉ, k2 đã về cuối hàng
+    assert log == ["k3"]
 
 
 def test_skips_invalid_key(monkeypatch):
@@ -131,10 +146,11 @@ def test_skips_invalid_key(monkeypatch):
 
 
 def test_all_keys_exhausted_raises_with_retry_after(monkeypatch):
-    client, log = make_client(monkeypatch, ["k1", "k2"], {"k1": RATE_LIMIT, "k2": RATE_LIMIT}, cooldown=45)
+    longer_wait = FakeApiError(429, "Please retry in 75s.")
+    client, log = make_client(monkeypatch, ["k1", "k2"], {"k1": longer_wait, "k2": RATE_LIMIT}, clock=Clock(), cooldown=45)
     with pytest.raises(LLMUnavailable) as info:
         client.invoke(MESSAGES)
-    assert 1 <= info.value.retry_after <= 46
+    assert info.value.retry_after == 60
     assert log == ["k1", "k2"]
 
     log.clear()
@@ -152,7 +168,7 @@ def test_key_comes_back_after_cooldown(monkeypatch):
     script["k1"] = "ok1"  # k1 hết limit
     clock.now += 61
     log.clear()
-    # k2 vẫn là key hiện tại nên được dùng tiếp; khi k2 lỗi thì quay lại k1 vừa hết thời gian nghỉ.
+    # k1 hết cooldown và được đưa vào cuối hàng, sau k2.
     script["k2"] = RATE_LIMIT
     assert client.invoke(MESSAGES).content == "ok1"
     assert log == ["k2", "k1"]
@@ -166,6 +182,79 @@ def test_late_success_does_not_cancel_cooldown():
     assert list(pool.candidates()) == [(1, "k2")]
     clock.now += 61
     assert len(list(pool.candidates())) == 2
+
+
+def test_20_keys_share_300_requests_and_cool_down_without_sending_an_extra_request(monkeypatch):
+    clock = Clock()
+    keys = [f"key-{i}" for i in range(20)]
+    client, log = make_client(monkeypatch, keys, dict.fromkeys(keys, "ok"), clock=clock)
+    for _ in range(15):
+        for i in range(20):
+            if i % 2:
+                assert collect(client) == "ok"
+            else:
+                assert client.invoke(MESSAGES).content == "ok"
+    assert log == keys * 15
+
+    clock.now += 59
+    with pytest.raises(LLMUnavailable) as info:
+        client.invoke(MESSAGES)
+    assert info.value.retry_after == 1
+    assert len(log) == 300
+
+    clock.now += 1
+    assert client.invoke(MESSAGES).content == "ok"
+    assert log[-1] == keys[0]
+
+
+def test_old_requests_drop_out_of_the_rolling_minute(monkeypatch):
+    clock = Clock()
+    client, log = make_client(monkeypatch, ["k1"], {"k1": "ok"}, clock=clock, rpm=2)
+    client.invoke(MESSAGES)
+    clock.now += 60
+    client.invoke(MESSAGES)
+    client.invoke(MESSAGES)
+    assert log == ["k1", "k1", "k1"]
+    with pytest.raises(LLMUnavailable):
+        client.invoke(MESSAGES)
+
+
+def test_concurrent_checkouts_never_lease_the_same_key():
+    pool = GeminiKeyQueue([f"k{i}" for i in range(20)], rpm=15)
+    checked_out = Barrier(21)
+
+    def borrow():
+        key = pool.take()
+        try:
+            checked_out.wait(timeout=5)
+            return key
+        finally:
+            if key is not None:
+                pool.release(key[0])
+
+    with ThreadPoolExecutor(max_workers=21) as workers:
+        leases = list(workers.map(lambda _: borrow(), range(21)))
+    assert leases.count(None) == 1
+    assert len(set(leases) - {None}) == 20
+
+
+def test_cooldown_deadlines_are_independent_and_ready_keys_join_the_tail():
+    clock = Clock()
+    pool = GeminiKeyQueue(["a", "b", "c"], rpm=15, clock=clock)
+    assert pool.take() == (0, "a")
+    assert pool.take() == (1, "b")
+    pool.release(0, cooldown=90)
+    pool.release(1, cooldown=60)
+    clock.now += 60
+    assert pool.take() == (2, "c")
+    assert pool.take() == (1, "b")
+    assert pool.take() is None
+    assert pool.seconds_until_available() == 0  # một request đang chạy có thể kết thúc trước cooldown
+    pool.release(2, cooldown=60)
+    pool.release(1, cooldown=60)
+    assert pool.seconds_until_available() == 30
+    clock.now += 30
+    assert pool.take() == (0, "a")
 
 
 def test_non_key_errors_do_not_burn_other_keys(monkeypatch):
@@ -212,6 +301,14 @@ def test_module_exposes_logger_without_leaking_keys():
     assert gemini_module.logger.name == "app.llm"
 
 
+def test_startup_reports_the_actual_queue_size_without_key_values(monkeypatch, caplog):
+    keys = ["dummy-key-one", "dummy-key-one", "dummy-key-two"]
+    monkeypatch.setattr(type(gemini_module.settings), "gemini_api_keys", property(lambda _: keys))
+    with caplog.at_level("INFO", logger="app.llm"):
+        GeminiClient.from_settings()
+    assert caplog.messages == ["Gemini key queue initialized | available=2"]
+
+
 def collect(client) -> str:
     return "".join(chunk.content for chunk in client.stream(MESSAGES))
 
@@ -223,6 +320,18 @@ def test_stream_rotates_when_first_chunk_is_rate_limited(monkeypatch):
     log.clear()
     assert collect(client) == "xin chào"
     assert log == ["k2"]  # k1 đang nghỉ
+
+
+def test_active_stream_keeps_the_key_until_closed(monkeypatch):
+    client, log = make_client(monkeypatch, ["k1"], {"k1": "ok"}, clock=Clock())
+    stream = client.stream(MESSAGES)
+    assert next(stream).content == "ok"
+    with pytest.raises(LLMUnavailable) as info:
+        client.invoke(MESSAGES)
+    assert info.value.retry_after == 1
+    assert log == ["k1"]
+    stream.close()
+    assert client.invoke(MESSAGES).content == "ok"
 
 
 def test_stream_skips_invalid_key(monkeypatch):

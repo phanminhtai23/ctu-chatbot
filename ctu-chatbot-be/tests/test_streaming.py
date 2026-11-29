@@ -147,7 +147,7 @@ def test_gpa_followup_asks_for_credit_counts_then_projects_without_gemini(client
 
     calculated = reply("3 tín chỉ điều kiện")
     assert "(97 × 3,40 + 51 × 4,0) ÷ 148 ≈ **3,61**" in calculated["content"]
-    assert "3,98/4,00" in calculated["content"]
+    assert "Điểm trung bình tối thiểu ở phần còn lại:** **≈ 3,9804/4,00**" in calculated["content"]
     assert "3,92" not in calculated["content"] and "3,68" not in calculated["content"]
     assert {source["article"] for source in calculated["sources"]} == {22, 24, 34}
     assert fake_llm.calls == []

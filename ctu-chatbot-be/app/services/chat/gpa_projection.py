@@ -59,8 +59,9 @@ _MAXIMUM = re.compile(r"tối đa|cao nhất")
 _OTHER_TOPIC = re.compile(r"học bổng|học phí|liên thông|vừa làm vừa học|kỷ luật|cải thiện|ký túc xá|đtbchk")
 _OTHER_PROJECTION_TOPIC = re.compile(rf"{_OTHER_TOPIC.pattern}|điểm f\b")
 _BARE_EXCLUDED_COUNT = re.compile(
-    r"(?:(?:có|là)\s+)?(\d{1,4})(?:\s*(?:t[íi]nh? chỉ|chỉ|tc))?"
-    r"(?:\s+(?:điều kiện|(?:k|không) tính(?: vào đtbctl)?))?(?:\s+(?:nhé|nha|thôi))?"
+    r"(?:(?:có|là|(?:bao )?gồm(?: có| cả)?)\s+)?(\d{1,4})(?:\s*(?:t[íi]nh? chỉ|chỉ|tc))?"
+    r"(?:\s+(?:điều kiện|học phần điều kiện|(?:k|không) tính(?: vào đtbctl)?))?(?:\s+trong đó)?"
+    r"(?:\s+(?:á|ạ|nhé|nha|thôi))?(?:\s*[,;.]\s*(?:k|không) có (?:môn )?điểm [fm])*"
 )
 _CONDITION_COUNT = re.compile(rf"tổng(?: số)? (?:các )?{_CONDITION} (?:là|có) {_CREDITS}")
 _PROGRAM_INCLUDES_CONDITIONS = re.compile(

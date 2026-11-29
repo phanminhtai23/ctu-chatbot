@@ -98,7 +98,7 @@ def assert_projection(reply, *, done, total, maximum, remaining=None, rank=None,
         verdict = "có thể" if possible else "không thể"
         assert f"bạn {verdict} đạt ngưỡng" in answer and f"của loại {rank}" in answer, answer
     if needed is not None:
-        assert f"cần trung bình khoảng {needed}/4,00" in answer, answer
+        assert re.search(rf"điểm trung bình tối thiểu ở phần còn lại: (?:≈ )?{re.escape(needed)}/4,00", answer), answer
 
 
 @pytest.mark.parametrize(
@@ -106,7 +106,7 @@ def assert_projection(reply, *, done, total, maximum, remaining=None, rank=None,
     [
         (80, 100, "3,50", "xuất sắc", "3,60", True, "4,00"),
         (90, 100, "3,50", "xuất sắc", "3,55", False, None),
-        (84, 120, "3,10", "giỏi", "3,37", True, "3,43"),
+        (84, 120, "3,10", "giỏi", "3,37", True, "3,4333"),
         (120, 120, "3,59", "xuất sắc", "3,59", False, None),
     ],
     ids=["exact-cutoff", "below-cutoff", "different-target", "no-credits-left"],
@@ -138,7 +138,7 @@ def test_projection_asks_scope_one_at_a_time_in_student_language(chat):
     assert "trong 151 tín chỉ của chương trình" in third and "học phần điều kiện" in third and "tối đa" not in third, third
 
     reply = chat("15 TÍN CHỈ", live=False)
-    assert_projection(reply, done=85, total=136, maximum="3,63", remaining=51, rank="xuất sắc", possible=True, needed="3,93")
+    assert_projection(reply, done=85, total=136, maximum="3,63", remaining=51, rank="xuất sắc", possible=True, needed="3,9333")
 
 
 def test_projection_does_not_copy_exclusions_between_scopes(chat):
@@ -167,7 +167,20 @@ def test_projection_asks_only_for_program_condition_credits_when_total_includes_
         assert "điểm m" not in clarification and "tối đa" not in clarification, clarification
 
     reply = chat("15 tín chỉ điều kiện", live=False)
-    assert_projection(reply, done=85, total=136, maximum="3,63", remaining=51, rank="xuất sắc", possible=True, needed="3,93")
+    assert_projection(reply, done=85, total=136, maximum="3,63", remaining=51, rank="xuất sắc", possible=True, needed="3,9333")
+
+
+def test_projection_calculates_letter_grade_mix_after_informal_credit_answers(chat):
+    chat(
+        "ví dụ đã học 100 chỉ được 3,4 tbtl trogn tổng số 151 chương trình phải học thì có thể tố nghiệp xuất sắc không ? "
+        "100 chỉ học đã bao gồm các tính chỉ điều kiện", live=True,
+    )
+    clarification = normalize(str(chat("gồm có 15 chỉ điều kiện trong đó á, k có điểm M", live=False).content))
+    assert "151 tín chỉ" in clarification and "tối đa" not in clarification, clarification
+
+    reply = chat("gồm 15", live=False)
+    assert_projection(reply, done=85, total=136, maximum="3,63", remaining=51, rank="xuất sắc", possible=True, needed="3,9333")
+    assert "| B+ | 45 | 6 |" in reply.content and "| B | 48 | 3 |" in reply.content
 
 
 def test_projection_can_continue_after_student_says_they_do_not_know(chat):

@@ -7,7 +7,7 @@
    "id": "xuat-sac",
    "category": "Điểm trung bình",
    "question": "Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Cả hai đều là tín chỉ tính điểm. Mình có thể tốt nghiệp loại xuất sắc không?",
-   "answer": "Không thể đạt loại xuất sắc chỉ với điểm của các môn còn lại bạn nhé. Kể cả khi cả 51 tín chỉ còn lại đều đạt A (4,0), ĐTBCTL tối đa sẽ là **3,47**, thấp hơn mốc **3,60** theo Điều 34.\n\nTính theo số tín chỉ bạn đã xác nhận đều được tính điểm:\n- Tổng điểm hiện tại = 100 × 3,20 = 320.\n- Nếu 51 tín chỉ còn lại đạt A, tổng điểm tăng thêm 51 × 4,0 = 204.\n- ĐTBCTL tối đa = (320 + 204) ÷ 151 ≈ **3,47**.",
+   "answer": "Không thể đạt loại xuất sắc chỉ với điểm của các môn còn lại bạn nhé. Kể cả khi cả 51 tín chỉ còn lại đều đạt A (4,0), ĐTBCTL tối đa sẽ là **3,47**, thấp hơn mốc **3,60** theo Điều 34.\n\n- **Điểm trung bình tối thiểu ở phần còn lại:** **≈ 4,3843/4,00** (trước khi làm tròn ĐTBCTL). Vượt mức tối đa 4,00 của các học phần còn lại.\n\nTính theo số tín chỉ bạn đã xác nhận đều được tính điểm:\n- Tổng điểm hiện tại = 100 × 3,20 = 320.\n- Nếu 51 tín chỉ còn lại đạt A, tổng điểm tăng thêm 51 × 4,0 = 204.\n- ĐTBCTL tối đa = (320 + 204) ÷ 151 ≈ **3,47**.",
    "sources": [
     {
      "article": 34,

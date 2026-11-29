@@ -10,7 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.services.chat.gpa_assist import build_gpa_report, looks_like_gpa_question, parse_facts
 from app.services.chat.gpa_projection import GPA_PENDING_KEY, GPA_SCOPE_QUESTION, GpaReply, projection_answer
 from app.services.chat.graph import build_chat_graph
-from app.services.grades import GpaFacts, analyze, format_report, rank_of
+from app.services.grades import GpaFacts, analyze, format_projection, format_report, rank_of
 
 
 def check(**kwargs):
@@ -124,6 +124,44 @@ def test_report_without_assumption_when_user_gave_excluded_credits():
     text = format_report(facts, analyze(facts))
     assert "GIẢ ĐỊNH" not in text
     assert "kết luận = CÓ THỂ" in text and "3,71" in text and "3,74" in text
+
+
+def test_projection_lists_minimum_a_credits_for_each_grade():
+    facts = GpaFacts(151, 100, 3.4, target_rank="xuất sắc", excluded_done=15, excluded_total=15)
+    result = analyze(facts)
+    assert result is not None
+    reply = format_projection(facts, result)
+
+    assert "| B+ | 45 | 6 |" in reply
+    assert "| B | 48 | 3 |" in reply
+    assert "| C+ | 49 | 2 |" in reply
+    assert "| C | 50 | 1 |" in reply
+    assert "| D+ | 50 | 1 |" in reply
+    assert "| D | 50 | 1 |" in reply
+    assert "trước khi làm tròn" in reply
+    assert "**Tối thiểu 45 tín chỉ A**" in reply
+    assert reply.index("ĐTBCTL) tối đa là **3,63**") < reply.index("**≈ 3,9333/4,00**") < reply.index("Tín chỉ tính điểm theo Điều 24")
+
+
+def test_projection_with_rounded_only_target_does_not_offer_unreachable_grade_mix():
+    facts = GpaFacts(100, 81, 3.5, target_rank="xuất sắc", excluded_done=0, excluded_total=0)
+    result = analyze(facts)
+    assert result is not None and result.target.achievable
+    reply = format_projection(facts, result)
+    assert "chỉ chạm mốc sau khi làm tròn" in reply
+    assert "điểm chữ để đạt mốc" not in reply and "tối thiểu ở phần còn lại:** **4,00/4,00**" in reply
+
+
+@pytest.mark.parametrize("current,done,minimum,detail", [
+    (3.5, 90, "4,50", "Vượt mức tối đa 4,00"),
+    (4.0, 90, "1,00", "đều đạt từ D trở lên"),
+])
+def test_projection_always_reports_the_required_average_for_remaining_credits(current, done, minimum, detail):
+    facts = GpaFacts(100, done, current, target_rank="xuất sắc", excluded_done=0, excluded_total=0)
+    result = analyze(facts)
+    assert result is not None
+    reply = format_projection(facts, result)
+    assert f"tối thiểu ở phần còn lại:** **{minimum}/4,00**" in reply and detail in reply
 
 
 # ---- trích số liệu từ LLM ----
@@ -266,7 +304,7 @@ def test_projection_uses_confirmed_credit_counts_without_asking_again():
     assert "(85 × 3,40 + 51 × 4,0) ÷ 136 ≈ **3,63**" in answer
 
 
-@pytest.mark.parametrize("short_answer", ["15 tín chỉ điều kiện", "15 TÍN CHỈ", "15"])
+@pytest.mark.parametrize("short_answer", ["15 tín chỉ điều kiện", "15 TÍN CHỈ", "15", "gồm 15"])
 def test_gpa_conversation_uses_short_answer_for_the_only_remaining_scope(short_answer):
     llm = ScriptedLLM('{"total_credits": 151, "done_credits": 100, "current_gpa": 3.4, "target_rank": "xuất sắc"}')
     saver = InMemorySaver()
@@ -284,7 +322,7 @@ def test_gpa_conversation_uses_short_answer_for_the_only_remaining_scope(short_a
     assert second.additional_kwargs[GPA_PENDING_KEY]["excluded_total"] is None
 
     final = say(build_chat_graph(llm, saver), short_answer)
-    assert "**có thể**" in final.content and "**3,63**" in final.content and "**3,93/4,00**" in final.content
+    assert "**có thể**" in final.content and "**3,63**" in final.content and "**≈ 3,9333/4,00**" in final.content
     assert GPA_PENDING_KEY not in final.additional_kwargs
     assert len(llm.calls) == 1
 

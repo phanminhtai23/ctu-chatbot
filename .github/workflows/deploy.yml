@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  repository_dispatch:
+    types: [proxy_updated]
 
 permissions:
   contents: read
@@ -17,9 +19,26 @@ jobs:
   verify:
     name: Test frontend, backend and LLM proxy
     runs-on: ubuntu-latest
+    outputs:
+      proxy_sha: ${{ steps.proxy_revision.outputs.sha }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Check out current LLM proxy
+        uses: actions/checkout@v4
+        with:
+          repository: phanminhtai23/api-key-round-robin
+          ref: main
+          path: .ci/llm-proxy
+          persist-credentials: false
+
+      - name: Record LLM proxy revision for build and deploy
+        id: proxy_revision
+        run: |
+          sha=$(git -C .ci/llm-proxy rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "LLM proxy revision: $sha"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -63,7 +82,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             ctu-chatbot-be/requirements.txt
-            api-key-round-robin/requirements.txt
+            .ci/llm-proxy/requirements.txt
 
       - name: Test backend
         working-directory: ctu-chatbot-be
@@ -73,7 +92,7 @@ jobs:
           python -m pytest -q -m "not live"
 
       - name: Test LLM proxy
-        working-directory: api-key-round-robin
+        working-directory: .ci/llm-proxy
         run: |
           python -m venv "$RUNNER_TEMP/ctu-proxy-tests"
           proxy_python="$RUNNER_TEMP/ctu-proxy-tests/bin/python"
@@ -83,7 +102,10 @@ jobs:
   publish:
     name: Build and publish ARM64 backend and LLM proxy
     needs: verify
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'repository_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -91,6 +113,7 @@ jobs:
     outputs:
       image_owner: ${{ steps.names.outputs.owner }}
       image_name: ${{ steps.names.outputs.name }}
+      proxy_sha: ${{ needs.verify.outputs.proxy_sha }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -129,14 +152,22 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
+      - name: Check out tested LLM proxy revision
+        uses: actions/checkout@v4
+        with:
+          repository: phanminhtai23/api-key-round-robin
+          ref: ${{ needs.verify.outputs.proxy_sha }}
+          path: .ci/llm-proxy
+          persist-credentials: false
+
       - name: Build and push LLM proxy image
         uses: docker/build-push-action@v6
         with:
-          context: api-key-round-robin
+          context: .ci/llm-proxy
           platforms: linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ steps.names.outputs.owner }}/${{ steps.names.outputs.name }}-llm-proxy:${{ github.sha }}
+            ghcr.io/${{ steps.names.outputs.owner }}/${{ steps.names.outputs.name }}-llm-proxy:${{ needs.verify.outputs.proxy_sha }}
             ghcr.io/${{ steps.names.outputs.owner }}/${{ steps.names.outputs.name }}-llm-proxy:latest
           cache-from: type=gha,scope=llm-proxy
           cache-to: type=gha,mode=max,scope=llm-proxy
@@ -144,7 +175,10 @@ jobs:
   deploy:
     name: Deploy to ARM64 server
     needs: publish
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'repository_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -180,6 +214,7 @@ jobs:
           IMAGE_OWNER: ${{ needs.publish.outputs.image_owner }}
           IMAGE_NAME: ${{ needs.publish.outputs.image_name }}
           IMAGE_TAG: ${{ github.sha }}
+          LLM_PROXY_IMAGE_TAG: ${{ needs.publish.outputs.proxy_sha }}
           GHCR_USERNAME: ${{ github.actor }}
           GHCR_TOKEN: ${{ github.token }}
         run: |
@@ -193,4 +228,4 @@ jobs:
           scp -i ~/.ssh/deploy_key -P "$SSH_PORT" docker-compose.prod.yml release/frontend.tar.gz \
             ops/deploy-host.sh ops/nginx/ctu-chatbot.locations.conf "$target:$stage/"
           printf '%s\n' "$GHCR_TOKEN" | "${ssh_cmd[@]}" -T \
-            "IMAGE_OWNER='$IMAGE_OWNER' IMAGE_NAME='$IMAGE_NAME' IMAGE_TAG='$IMAGE_TAG' GHCR_USERNAME='$GHCR_USERNAME' bash '$stage/deploy-host.sh' '$stage'"
+            "IMAGE_OWNER='$IMAGE_OWNER' IMAGE_NAME='$IMAGE_NAME' IMAGE_TAG='$IMAGE_TAG' LLM_PROXY_IMAGE_TAG='$LLM_PROXY_IMAGE_TAG' GHCR_USERNAME='$GHCR_USERNAME' bash '$stage/deploy-host.sh' '$stage'"

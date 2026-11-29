@@ -18,7 +18,8 @@ proxy_env_file="$project/api-key-round-robin/.env"
 image_repo="ghcr.io/${IMAGE_OWNER:?}/${IMAGE_NAME:?}-backend"
 proxy_image_repo="ghcr.io/$IMAGE_OWNER/$IMAGE_NAME-llm-proxy"
 [[ ${IMAGE_TAG:?} =~ ^[0-9a-f]{40}$ ]]
-export LLM_PROXY_IMAGE_TAG="$IMAGE_TAG"
+export LLM_PROXY_IMAGE_TAG="${LLM_PROXY_IMAGE_TAG:-$IMAGE_TAG}"
+[[ "$LLM_PROXY_IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]
 test -f "$env_file"
 if [[ ! -f "$proxy_env_file" ]]; then
     legacy_proxy_env="/home/opc/projects/api-key-round-robin/.env"
@@ -170,7 +171,7 @@ fi
 
 for attempt in 1 2 3; do
     if "${registry_docker[@]}" pull "$image_repo:$IMAGE_TAG" &&
-       "${registry_docker[@]}" pull "$proxy_image_repo:$IMAGE_TAG"; then
+       "${registry_docker[@]}" pull "$proxy_image_repo:$LLM_PROXY_IMAGE_TAG"; then
         break
     fi
     if (( attempt == 3 )); then
@@ -261,15 +262,15 @@ for tag in $(docker image ls --format '{{.Tag}}' "$frontend_repo"); do
     fi
 done
 prune_release_images() {
-    local repository=$1 previous_tag=$2 tag
+    local repository=$1 current_tag=$2 previous_tag=$3 tag
     for tag in $(docker image ls --format '{{.Tag}}' "$repository"); do
-        if [[ "$tag" =~ ^[0-9a-f]{40}$ && "$tag" != "$IMAGE_TAG" && "$tag" != "$previous_tag" ]]; then
+        if [[ "$tag" =~ ^[0-9a-f]{40}$ && "$tag" != "$current_tag" && "$tag" != "$previous_tag" ]]; then
             docker image rm "$repository:$tag" || true
         fi
     done
 }
-prune_release_images "$image_repo" "${old_image##*:}"
-prune_release_images "$proxy_image_repo" "${old_proxy_image##*:}"
+prune_release_images "$image_repo" "$IMAGE_TAG" "${old_image##*:}"
+prune_release_images "$proxy_image_repo" "$LLM_PROXY_IMAGE_TAG" "${old_proxy_image##*:}"
 for dir in "$web_root/releases/"*; do
     if [[ "${dir##*/}" =~ ^[0-9a-f]{40}\.[a-zA-Z0-9]{8}$ &&
           "$dir" != "$release" && "releases/${dir##*/}" != "$old_current" ]]; then

@@ -124,7 +124,9 @@ CHAT_MAX_CONCURRENT=4
 Đặt file cấu hình proxy tại `/home/opc/projects/ctu-chatbot/api-key-round-robin/.env` theo [mẫu cấu hình](api-key-round-robin/.env.example). Dùng cùng giá trị `PROXY_LLM_KEY` với backend. Đăng ký các model mà backend dùng cho chat, embedding và phân loại nếu có `DECISION_MODEL`. Nếu file mới chưa có, script deploy sẽ sao chép cấu hình cũ từ `/home/opc/projects/api-key-round-robin/.env` khi tìm thấy trên server.
 
 ### 3.4. Chạy lần đầu và cập nhật
-- Push vào `main` chạy lint/build FE, test BE offline và test LLM proxy. Sau khi kiểm tra qua, Actions publish hai image ARM64 theo cùng commit SHA. Job deploy gửi Compose, file frontend và cấu hình Nginx qua SSH, rồi chạy `ops/deploy-host.sh`.
+- Push vào `main` của CTU chạy lint/build FE, test BE offline và test LLM proxy. Workflow lấy `main` từ repo `phanminhtai23/api-key-round-robin` và dùng đúng commit đã qua test để build image ARM64 cho proxy. Tag của backend là SHA của CTU, còn tag của proxy là SHA của repo proxy.
+- Push vào `main` của repo proxy cũng tự chạy workflow CTU qua sự kiện `repository_dispatch` loại `proxy_updated`. Secret `CTU_DISPATCH_TOKEN` đặt trong GitHub Actions của repo proxy. Fine-grained token cần quyền `Contents: write` trên repo `phanminhtai23/ctu-chatbot`.
+- Job deploy gửi Compose, file frontend và cấu hình Nginx qua SSH, rồi chạy `ops/deploy-host.sh` với hai tag đã publish.
 - Script deploy khởi động `llm-proxy`, kiểm tra xác thực và model từ cấu hình backend, rồi cập nhật backend và frontend. Nếu triển khai lỗi, script khôi phục các container backend và proxy của bản trước khi có.
 - Migration Alembic tự chạy khi BE container khởi động; bảng checkpoint LangGraph được tạo khi app khởi động.
 - Deploy đóng gói nội dung Git trong `vector-docs/` vào image nhưng **không tự vector hóa tài liệu mới**. Sau deploy, admin vào `/admin/documents` và bấm **Sync catalog vào vector DB**; nút này chỉ đọc các `clean.md` đã commit và cập nhật Chroma.

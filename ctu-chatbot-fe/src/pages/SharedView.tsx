@@ -9,6 +9,7 @@ import ReferencePanel from '../components/chat/ReferencePanel'
 import Icon from '../components/Icon'
 import Logo from '../components/Logo'
 import PrefToggles from '../components/PrefToggles'
+import useChatViewport from '../hooks/useChatViewport'
 import { useI18n } from '../i18n'
 import { ApiError } from '../lib/api'
 import { streamTo, type SourceRef } from '../lib/conversations'
@@ -37,6 +38,7 @@ export default function SharedView() {
   const busyRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true) // đang ở cuối khung chat thì tự cuộn theo tin mới; cuộn lên đọc thì thôi
+  const viewportRef = useChatViewport(scrollRef, stickRef)
 
   useEffect(() => {
     busyRef.current = busy
@@ -141,7 +143,7 @@ export default function SharedView() {
         {user ? (
           <Link
             to="/chat"
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-field px-4 text-sm text-heading no-underline hover:bg-tint"
+            className="chat-glass-button inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm text-heading no-underline"
           >
             <Icon name="chat" size={16} />
             {t('share.openChat')}
@@ -150,12 +152,12 @@ export default function SharedView() {
           <Link
             to="/login"
             state={{ from: location.pathname }}
-            className="inline-flex min-h-11 items-center rounded-lg bg-ctu-navy px-4 text-sm font-semibold text-white no-underline hover:bg-ctu-navy-dark"
+            className="chat-glass-button chat-glass-primary inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-white no-underline"
           >
             {t('login.title')}
           </Link>
         )}
-        <PrefToggles />
+        <PrefToggles className="chat-glass-button rounded-xl" />
       </div>
     </header>
   )
@@ -172,7 +174,7 @@ export default function SharedView() {
               <button
                 type="button"
                 onClick={() => load()}
-                className="min-h-11 cursor-pointer rounded-lg border border-ctu-cyan bg-surface px-4 font-sans text-sm text-accent hover:bg-tint"
+                className="chat-glass-button min-h-11 cursor-pointer rounded-xl px-4 font-sans text-sm text-accent"
               >
                 {t('admin.doc.retry')}
               </button>
@@ -188,7 +190,7 @@ export default function SharedView() {
   const needLogin = view?.permission === 'chat' && !user && status !== 'loading'
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-surface">
+    <div ref={viewportRef} className="chat-viewport flex flex-col overflow-hidden bg-surface">
       {header}
       <ChatErrorDialog error={errorDialog} onClose={() => setErrorDialog(null)} />
       <div className="flex min-h-0 flex-1">
@@ -208,13 +210,13 @@ export default function SharedView() {
           </div>
 
           {chatError && (
-            <div role="alert" className="mx-4 mt-3 flex items-start gap-3 rounded-lg border border-[#E7B4B6] bg-[#FDF3F3] px-4 py-3 text-sm text-[#8A1216] sm:mx-8 dark:border-[#7A2A2E] dark:bg-[#2A1416] dark:text-[#FFB4B7]">
+            <div role="alert" className="mx-4 mt-3 flex items-start gap-3 rounded-xl border border-[#E7B4B6] bg-[#FDF3F3] px-4 py-3 text-sm text-[#8A1216] sm:mx-8 dark:border-[#7A2A2E] dark:bg-[#2A1416] dark:text-[#FFB4B7]">
               <Icon name="warn" className="mt-[3px] flex-none" />
               <span className="flex-1">{chatError}</span>
             </div>
           )}
 
-          <div ref={scrollRef} onScroll={handleScroll} role="log" aria-live="polite" className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-6 [scrollbar-gutter:stable_both-edges] sm:p-8">
+          <div ref={scrollRef} onScroll={handleScroll} role="log" aria-live="polite" className="flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 py-6 [scrollbar-gutter:stable_both-edges] sm:p-8">
             {!view && <p role="status">{t('chat.loadingConversation')}</p>}
             {messages.length > 0 && (
               <div className="flex w-full max-w-[860px] flex-col gap-6">
@@ -240,7 +242,7 @@ export default function SharedView() {
                   <Link
                     to="/login"
                     state={{ from: location.pathname }}
-                    className="inline-flex min-h-11 items-center rounded-lg bg-ctu-navy px-5 text-sm font-semibold text-white no-underline hover:bg-ctu-navy-dark"
+                    className="chat-glass-button chat-glass-primary inline-flex min-h-11 items-center rounded-xl px-5 text-sm font-semibold text-white no-underline"
                   >
                     {t('share.login')}
                   </Link>

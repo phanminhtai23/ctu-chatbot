@@ -6,6 +6,202 @@
   @tailwind utilities;
 }
 
+.chat-viewport {
+  height: 100vh;
+  height: var(--chat-visible-height, 100dvh);
+  --chat-composer-overlap: 2.5rem;
+}
+
+@media (width < 40rem) {
+  .profile-dialog {
+    --profile-viewport-height: var(--chat-visible-height, 100dvh);
+    --profile-sheet-height: min(49rem, calc(var(--profile-viewport-height) - 0.75rem));
+    position: fixed;
+    inset: auto 0;
+    top: calc(var(--chat-visible-top, 0px) + var(--profile-viewport-height) - var(--profile-sheet-height));
+    width: 100%;
+    max-width: none;
+    height: var(--profile-sheet-height);
+    max-height: none;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 1.5rem 1.5rem 0 0;
+  }
+
+  .profile-safe-bottom {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
+
+@supports selector(:has(+ *)) {
+  .chat-composer-dock { margin-top: calc(-1 * var(--chat-composer-overlap)); }
+
+  /* Let messages scroll behind the glass, with extra space to clear it at the end. */
+  .chat-viewport [role="log"]:has(+ .chat-composer-dock)::after {
+    content: "";
+    flex: 0 0 var(--chat-composer-overlap);
+  }
+}
+
+.chat-composer-glass {
+  border: 1px solid var(--field);
+  border-radius: 2rem;
+  background: var(--tint);
+  box-shadow: 0 8px 24px rgb(3 18 42 / 0.15), inset 0 1px 0 rgb(255 255 255 / 0.15);
+}
+
+.chat-composer-glass:not(:has(> ul, > .chat-composer-layout[data-expanded])) {
+  border-radius: 999px;
+}
+
+.chat-composer-glass:focus-within { border-color: var(--accent); }
+
+.chat-glass-button {
+  --chat-button-glint: var(--bubble-user);
+  --chat-button-fill: var(--tint);
+  --chat-button-edge: var(--line);
+  border: 1px solid var(--chat-button-edge);
+  background: var(--chat-button-fill);
+  background: linear-gradient(155deg,
+    color-mix(in srgb, var(--chat-button-glint) 88%, transparent),
+    color-mix(in srgb, var(--chat-button-fill) 76%, transparent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 1px 3px rgb(3 18 42 / 0.09);
+}
+
+.chat-glass-primary {
+  --chat-button-glint: #2c65b7;
+  --chat-button-fill: #0d47a1;
+  --chat-button-edge: #5185ca;
+}
+
+.chat-glass-gold {
+  --chat-button-glint: #ffe47a;
+  --chat-button-fill: #fbc500;
+  --chat-button-edge: #e0b740;
+}
+
+.chat-glass-on-navy {
+  --chat-button-glint: rgb(255 255 255 / 0.21);
+  --chat-button-fill: rgb(255 255 255 / 0.10);
+  --chat-button-edge: rgb(255 255 255 / 0.24);
+}
+
+.chat-glass-button:not(:disabled):is(:hover, [aria-expanded="true"]) {
+  border-color: color-mix(in srgb, var(--chat-button-edge), var(--accent) 28%);
+  background-color: color-mix(in srgb, var(--chat-button-fill) 42%, transparent);
+}
+
+.chat-glass-button[aria-pressed="true"] {
+  --chat-button-edge: #d1a600;
+  outline: 2px solid rgb(251 197 0 / 0.60);
+}
+
+:is(.chat-glass-button, .chat-message-action):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chat-glass-panel {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.20), 0 8px 24px rgb(3 18 42 / 0.15);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chat-composer-glass {
+    background: linear-gradient(145deg,
+      color-mix(in srgb, var(--bubble-user) 83%, transparent),
+      color-mix(in srgb, var(--tint) 75%, transparent));
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    backdrop-filter: blur(16px) saturate(135%);
+  }
+
+  .chat-glass-panel {
+    background: linear-gradient(150deg,
+      color-mix(in srgb, var(--surface) 96%, transparent),
+      color-mix(in srgb, var(--tint) 88%, transparent));
+    -webkit-backdrop-filter: blur(12px) saturate(125%);
+    backdrop-filter: blur(12px) saturate(125%);
+  }
+}
+
+.chat-composer-layout {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.chat-composer-layout[data-attachments] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.chat-composer-input {
+  grid-area: 1 / 1;
+  max-height: 9rem;
+  max-height: clamp(2.5rem, calc(var(--chat-visible-height, 100dvh) * 0.28), 9rem);
+}
+
+.chat-composer-layout[data-attachments] .chat-composer-input { grid-column: 2; }
+.chat-composer-layout[data-expanded] .chat-composer-input { grid-column: 1 / -1; }
+.chat-composer-attach { grid-area: 1 / 1; }
+.chat-composer-send { grid-area: 1 / -2 / 2 / -1; }
+
+.chat-composer-layout[data-expanded] :is(.chat-composer-attach, .chat-composer-send) { grid-row: 2; }
+
+.chat-composer-layout[data-editing] {
+  row-gap: 0.375rem;
+}
+
+.chat-composer-layout[data-editing] .chat-composer-input {
+  min-height: 4rem;
+  max-height: clamp(4rem, calc(var(--chat-visible-height, 100dvh) * 0.34), 11rem);
+}
+
+.chat-composer-disclaimer { display: none; }
+
+@media (min-width: 48rem) and (pointer: fine) {
+  .chat-composer-disclaimer { display: block; }
+}
+
+@media (pointer: coarse) {
+  .chat-viewport {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--chat-visible-top, 0px);
+  }
+}
+
+.chat-message-action-hint { display: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  .chat-message-action:hover {
+    color: var(--accent);
+    background: linear-gradient(155deg, var(--bubble-user), var(--tint));
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  .chat-message-action:is(:hover, :focus-visible) .chat-message-action-hint { display: block; }
+}
+
+@media (width < 48rem) {
+  .chat-viewport .sidebar-backdrop {
+    background-color: rgb(7 18 39 / 0.32);
+  }
+
+  .chat-viewport:has(> .sidebar-drawer:not([inert])) > main {
+    filter: blur(5px);
+  }
+
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .chat-viewport .sidebar-drawer {
+      background:
+        radial-gradient(ellipse at top left, rgb(126 185 251 / 0.18), transparent 56%),
+        linear-gradient(160deg, rgb(12 45 93 / 0.92), rgb(17 62 122 / 0.81) 52%, rgb(9 36 80 / 0.94));
+      box-shadow: inset -1px 0 0 rgb(178 214 255 / 0.29), 10px 0 28px rgb(4 17 40 / 0.22);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      backdrop-filter: blur(18px) saturate(135%);
+    }
+  }
+}
+
 .sidebar-scrollbar {
   scrollbar-color: rgb(255 255 255 / 0.32) transparent;
   scrollbar-width: thin;

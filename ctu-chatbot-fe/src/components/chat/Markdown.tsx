@@ -34,15 +34,15 @@ const baseComponents: Components = {
       <code className="rounded bg-tint px-1.5 py-0.5 font-mono text-[13px]">{children}</code>
     ),
   pre: ({ children }) => (
-    <pre className="my-2 overflow-x-auto rounded-lg bg-tint p-3 font-mono text-[13px]">{children}</pre>
+    <pre className="my-2 overflow-x-auto rounded-xl bg-tint p-3 font-mono text-[13px]">{children}</pre>
   ),
   table: ({ children }) => (
-    <div className="my-2 overflow-x-auto">
-      <table className="border-collapse text-sm">{children}</table>
+    <div className="my-2 w-fit max-w-full overflow-x-auto rounded-xl border border-line">
+      <table className="border-collapse text-sm [&_tbody_tr:last-child_td]:border-b-0">{children}</table>
     </div>
   ),
-  th: ({ children }) => <th className="border border-line bg-tint px-3 py-1.5 text-left font-semibold">{children}</th>,
-  td: ({ children }) => <td className="border border-line px-3 py-1.5">{children}</td>,
+  th: ({ children }) => <th className="border-r border-b border-line bg-tint px-3 py-1.5 text-left font-semibold last:border-r-0">{children}</th>,
+  td: ({ children }) => <td className="border-r border-b border-line px-3 py-1.5 last:border-r-0">{children}</td>,
 }
 
 type Props = {
@@ -66,7 +66,7 @@ export default function Markdown({ children, onReference, activeArticle }: Props
             <button
               type="button"
               onClick={() => onReference(article)}
-              className={`mx-0.5 inline cursor-pointer rounded border-0 px-1.5 py-0 align-baseline font-sans text-[inherit] font-semibold text-accent underline decoration-dotted underline-offset-4 hover:bg-tint ${
+              className={`mx-0.5 inline cursor-pointer rounded-md border-0 px-1.5 py-0 align-baseline font-sans text-[inherit] font-semibold text-accent underline decoration-dotted underline-offset-4 hover:bg-tint ${
                 active ? 'bg-ctu-gold-active/40 ring-1 ring-ctu-gold-active' : 'bg-ctu-gold-active/15'
               }`}
             >

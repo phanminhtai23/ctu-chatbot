@@ -14,6 +14,7 @@ import { UsageBar } from '../components/MyFiles'
 import ProfileDialog from '../components/ProfileDialog'
 import ShareDialog from '../components/ShareDialog'
 import Sidebar, { MobileNavButton, labelClass, useMobileNav, useSidebarCollapsed } from '../components/Sidebar'
+import useChatViewport from '../hooks/useChatViewport'
 import { useI18n } from '../i18n'
 import { ApiError } from '../lib/api'
 import { deleteFile, fileErrorCode, listFiles, uploadFile } from '../lib/files'
@@ -71,6 +72,7 @@ export default function Chat() {
   // --- Cuộn xuống cuối khi có tin mới, trừ khi người dùng đang cuộn lên đọc ---
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const viewportRef = useChatViewport(scrollRef, stickRef)
 
   const handleScroll = () => {
     const el = scrollRef.current
@@ -269,7 +271,7 @@ export default function Chat() {
   // --- Tạo cuộc trò chuyện mới: bấm nút là gọi API tạo ngay ---
   const [creating, setCreating] = useState(false)
 
-  const focusComposer = () => requestAnimationFrame(() => document.getElementById('question')?.focus())
+  const focusComposer = () => requestAnimationFrame(() => document.getElementById('question')?.focus({ preventScroll: true }))
 
   const startNewConversation = async () => {
     if (busy || creating) return
@@ -405,7 +407,7 @@ export default function Chat() {
   const isEmpty = !conversationId || (messages.length === 0 && !loadingConversation && !loadError)
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-surface md:flex-row">
+    <div ref={viewportRef} className="chat-viewport flex flex-col overflow-hidden bg-surface md:flex-row">
       <FeedbackModal
         open={feedback.open}
         type={feedback.type}
@@ -481,7 +483,7 @@ export default function Chat() {
               }}
               aria-label={t('chat.profile')}
               title={t('chat.profile')}
-              className={`size-11 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-white hover:bg-white/10 ${
+              className={`chat-glass-button chat-glass-on-navy size-11 cursor-pointer items-center justify-center rounded-xl text-white ${
                 collapsed ? 'inline-flex md:hidden' : 'inline-flex'
               }`}
             >
@@ -497,7 +499,7 @@ export default function Chat() {
           onClick={startNewConversation}
           aria-label={t('chat.new')}
           title={t('chat.new')}
-          className="flex min-h-11 cursor-pointer items-center justify-center gap-2.5 rounded-lg border-0 bg-ctu-gold-active px-4 py-3 font-sans text-[15px] font-semibold text-ctu-navy-dark hover:bg-ctu-gold disabled:cursor-not-allowed disabled:opacity-60"
+          className="chat-glass-button chat-glass-gold flex min-h-11 cursor-pointer items-center justify-center gap-2.5 rounded-xl px-4 py-3 font-sans text-[15px] font-semibold text-ctu-navy-dark disabled:cursor-not-allowed disabled:opacity-60"
         >
           <Icon name="plus" size={18} strokeWidth={2.4} />
           <span className={labelClass(collapsed)}>{t('chat.new')}</span>
@@ -546,7 +548,7 @@ export default function Chat() {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
         <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2 sm:gap-3 sm:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <MobileNavButton onClick={() => setNavOpen(true)} />
+            <MobileNavButton onClick={() => setNavOpen(true)} className="chat-glass-button rounded-xl" />
             <div className="min-w-0 flex-1">
             <h1 className="m-0 truncate text-lg">{activeTitle || sharedList.find((s) => s.id === conversationId)?.title || t('chat.untitled')}</h1>
             {access !== 'owner' && (
@@ -569,7 +571,7 @@ export default function Chat() {
               onClick={startNewConversation}
               aria-label={t('chat.new')}
               title={t('chat.new')}
-              className="inline-flex size-10 cursor-pointer items-center justify-center rounded-lg border-0 bg-ctu-gold-active text-ctu-navy-dark hover:bg-ctu-gold disabled:cursor-not-allowed disabled:opacity-60 max-[359px]:hidden md:hidden"
+              className="chat-glass-button chat-glass-gold inline-flex size-10 cursor-pointer items-center justify-center rounded-xl text-ctu-navy-dark disabled:cursor-not-allowed disabled:opacity-60 max-[359px]:hidden md:hidden"
             >
               <Icon name="plus" size={18} strokeWidth={2.4} />
             </button>
@@ -580,7 +582,7 @@ export default function Chat() {
                 onClick={() => setShareOpen(true)}
                 title={t('chat.share')}
                 aria-label={t('chat.share')}
-                className="inline-flex size-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-transparent p-0 font-sans text-sm font-normal text-accent hover:bg-tint disabled:cursor-not-allowed disabled:opacity-50 sm:size-auto sm:min-h-10 sm:min-w-10 sm:px-3 sm:py-1"
+                className="chat-glass-button inline-flex size-10 cursor-pointer items-center justify-center gap-2 rounded-xl p-0 font-sans text-sm font-normal whitespace-nowrap text-accent disabled:cursor-not-allowed disabled:opacity-50 sm:size-auto sm:min-h-10 sm:min-w-10 sm:px-3 sm:py-1"
               >
                 <Icon name="share" size={16} strokeWidth={2} />
                 <span className="hidden sm:inline">{t('chat.share')}</span>
@@ -592,19 +594,19 @@ export default function Chat() {
               onClick={() => setFeedback({ open: true, type: 'general', messageId: null })}
               aria-label={t('chat.feedback')}
               title={t('chat.feedback')}
-              className="inline-flex size-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-field bg-transparent p-0 font-sans text-sm font-normal text-heading hover:bg-tint sm:size-auto sm:min-h-10 sm:min-w-10 sm:px-3 sm:py-1"
+              className="chat-glass-button inline-flex size-10 cursor-pointer items-center justify-center gap-2 rounded-xl p-0 font-sans text-sm font-normal whitespace-nowrap text-heading sm:size-auto sm:min-h-10 sm:min-w-10 sm:px-3 sm:py-1"
             >
               <Icon name="flag" size={16} strokeWidth={2} />
               <span className="hidden sm:inline">{t('chat.feedback')}</span>
             </button>
-            <PrefToggles compact />
+            <PrefToggles compact className="chat-glass-button rounded-xl" />
           </div>
         </div>
 
         {chatError && (
           <div
             role="alert"
-            className="mx-4 mt-3 flex items-start gap-3 rounded-lg border border-[#E7B4B6] bg-[#FDF3F3] px-4 py-3 text-sm text-[#8A1216] sm:mx-8 dark:border-[#7A2A2E] dark:bg-[#2A1416] dark:text-[#FFB4B7]"
+            className="mx-4 mt-3 flex items-start gap-3 rounded-xl border border-[#E7B4B6] bg-[#FDF3F3] px-4 py-3 text-sm text-[#8A1216] sm:mx-8 dark:border-[#7A2A2E] dark:bg-[#2A1416] dark:text-[#FFB4B7]"
           >
             <Icon name="warn" className="mt-[3px] flex-none" />
             <span className="flex-1">{chatError}</span>
@@ -625,7 +627,7 @@ export default function Chat() {
           role="log"
           aria-live="polite"
           aria-busy={busy}
-          className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-6 [scrollbar-gutter:stable_both-edges] sm:p-8"
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 py-6 [scrollbar-gutter:stable_both-edges] sm:p-8"
         >
           {loadingConversation && <p role="status">{t('chat.loadingConversation')}</p>}
           {loadError && (
@@ -653,7 +655,7 @@ export default function Chat() {
                         key={s.id}
                         type="button"
                         onClick={() => send(s.question)}
-                        className="flex min-h-11 cursor-pointer flex-col items-start gap-2 rounded-xl border border-line bg-surface px-4 py-3 text-left font-sans text-[15px] font-normal leading-snug text-heading hover:border-ctu-cyan hover:bg-tint"
+                        className="chat-glass-button flex min-h-11 cursor-pointer flex-col items-start gap-2 rounded-2xl px-4 py-3 text-left font-sans text-[15px] font-normal leading-snug text-heading"
                       >
                         <span className="rounded-full bg-bubble-user px-2.5 text-xs font-normal text-accent">{s.category}</span>
                         {s.question}

@@ -121,9 +121,9 @@ export default function ReferencePanel({ source, onClose }: Props) {
   const documentLabel = [layout?.title || t('ref.docName'), layout?.decision_no].filter(Boolean).join(' · ')
 
   const iconButton =
-    'inline-flex size-9 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-lg text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40'
+    'chat-glass-button chat-glass-on-navy inline-flex size-9 flex-none cursor-pointer items-center justify-center rounded-xl text-lg text-white disabled:cursor-not-allowed disabled:opacity-40'
   const navButton =
-    'inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-md border border-line bg-surface font-sans text-base text-heading hover:bg-tint disabled:cursor-not-allowed disabled:opacity-40'
+    'chat-glass-button inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-xl font-sans text-base text-heading disabled:cursor-not-allowed disabled:opacity-40'
 
   return (
     <aside
@@ -180,8 +180,8 @@ export default function ReferencePanel({ source, onClose }: Props) {
           type="button"
           onClick={() => scrollToHighlight(true)}
           disabled={!hasHighlight}
-          className={`ml-auto inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1 font-sans text-[13px] font-normal text-heading transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-            emphasizeReturn ? 'border-ctu-gold-active bg-ctu-gold-active/20 hover:bg-ctu-gold-active/40' : 'border-line bg-surface hover:bg-tint'
+          className={`ml-auto inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1 font-sans text-[13px] font-normal text-heading transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            emphasizeReturn ? 'border-ctu-gold-active bg-ctu-gold-active/20 hover:bg-ctu-gold-active/40' : 'chat-glass-button'
           }`}
         >
           <Icon name="arrow" size={14} />

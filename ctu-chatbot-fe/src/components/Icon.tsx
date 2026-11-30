@@ -21,6 +21,12 @@ const paths = {
     </>
   ),
   clip: <path d="M21 12.5l-8.5 8.5a5.5 5.5 0 0 1-8-8L13 4.5a3.7 3.7 0 0 1 5.3 5.2L9.8 18.2a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" />,
+  copy: (
+    <>
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 5V4H6a2 2 0 0 0-2 2v10h1" />
+    </>
+  ),
   chart: (
     <>
       <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
@@ -68,6 +74,13 @@ const paths = {
     </>
   ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  ellipsis: (
+    <g fill="currentColor" stroke="none">
+      <circle cx="5" cy="12" r="1.65" />
+      <circle cx="12" cy="12" r="1.65" />
+      <circle cx="19" cy="12" r="1.65" />
+    </g>
+  ),
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />,
   minus: <path d="M6 12h12" />,
   arrow: <path d="M5 12h14M13 6l6 6-6 6" />,

@@ -8,7 +8,7 @@ import Avatar from './Avatar'
 import Icon from './Icon'
 
 const buttonClass =
-  'inline-flex min-h-10 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-field bg-transparent px-2 py-1.5 font-sans text-[13px] font-normal text-heading hover:bg-tint disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-field bg-transparent px-1 py-1.5 font-sans text-xs font-normal text-heading hover:bg-tint disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10 sm:px-2 sm:text-[13px]'
 
 /** Đổi ảnh đại diện: tải ảnh riêng lên hoặc "quay" một ảnh ngẫu nhiên mặc định. */
 export default function AvatarEditor({ maxBytes }: { maxBytes: number }) {
@@ -33,10 +33,10 @@ export default function AvatarEditor({ maxBytes }: { maxBytes: number }) {
   }
 
   return (
-    <div className="mb-5 flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-      <Avatar src={user.avatar_url} name={user.name || user.email} className="size-20 text-2xl" />
-      <div className="w-full min-w-0 sm:flex-1">
-        <div className="grid grid-cols-3 gap-2">
+    <div className="mb-5 flex items-start gap-3 sm:items-center sm:gap-4">
+      <Avatar src={user.avatar_url} name={user.name || user.email} className="size-12 text-xl sm:size-20 sm:text-2xl" />
+      <div className="min-w-0 flex-1">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
           <button
             type="button"
             disabled={busy}

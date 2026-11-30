@@ -115,14 +115,14 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
       <div
         aria-hidden="true"
         onClick={onMobileClose}
-        className={`fixed inset-0 z-30 bg-black/50 transition-opacity duration-200 md:hidden ${
+        className={`sidebar-backdrop fixed inset-0 z-30 bg-black/50 transition-opacity duration-200 md:hidden ${
           mobileOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       />
       <aside
         // Đóng trên điện thoại thì nằm ngoài màn hình và không cho Tab vào (inert).
         inert={isMobile && !mobileOpen}
-        className={`fixed bottom-0 left-0 top-0 z-40 box-border flex h-dvh w-[min(calc(100vw-2rem),352px)] flex-none flex-col bg-ctu-navy-dark text-white transition-transform duration-200 md:sticky md:bottom-auto md:left-auto md:z-auto md:translate-x-0 md:transition-[width] ${
+        className={`sidebar-drawer fixed bottom-0 left-0 top-0 z-40 box-border flex h-dvh w-[min(calc(100vw-2rem),352px)] flex-none flex-col bg-ctu-navy-dark text-white transition-transform duration-200 md:sticky md:bottom-auto md:left-auto md:z-auto md:translate-x-0 md:transition-[width] ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         } ${collapsed ? 'md:w-[72px]' : 'md:w-[clamp(320px,25vw,344px)]'}`}
       >

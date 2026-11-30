@@ -7,9 +7,10 @@ type Props = {
   /** on-navy: đặt trên nền navy (chữ trắng); default: đặt trên nền theo theme */
   tone?: 'on-navy' | 'default'
   compact?: boolean
+  className?: string
 }
 
-export default function PrefToggles({ tone = 'default', compact = false }: Props) {
+export default function PrefToggles({ tone = 'default', compact = false, className = '' }: Props) {
   const { theme, toggleTheme } = useTheme()
   const { t } = useI18n()
   const { user, updateProfile } = useAuth()
@@ -29,7 +30,7 @@ export default function PrefToggles({ tone = 'default', compact = false }: Props
       type="button"
       onClick={handleTheme}
       aria-label={theme === 'dark' ? t('toggle.toLight') : t('toggle.toDark')}
-      className={`inline-flex ${compact ? 'size-10' : 'size-10 sm:size-11'} cursor-pointer items-center justify-center rounded-lg border bg-transparent ${frame}`}
+      className={`inline-flex ${compact ? 'size-10' : 'size-10 sm:size-11'} cursor-pointer items-center justify-center rounded-lg border bg-transparent ${frame} ${className}`}
     >
       <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
     </button>

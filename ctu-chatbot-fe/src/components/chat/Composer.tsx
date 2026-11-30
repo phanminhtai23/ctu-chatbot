@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { useI18n } from '../../i18n'
 import type { UserFile } from '../../lib/files'
 import { fillTemplate, formatBytes } from '../../lib/format'
@@ -16,8 +16,9 @@ export type PendingFile = {
   error?: string
 }
 
-export const ATTACH_ACCEPT_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp']
-export const ATTACH_ACCEPT = ATTACH_ACCEPT_TYPES.join(',')
+const PDF_TYPE = 'application/pdf'
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+export const ATTACH_ACCEPT_TYPES = [PDF_TYPE, ...IMAGE_TYPES]
 export const MAX_ATTACHMENTS = 3
 
 type Props = {
@@ -28,7 +29,7 @@ type Props = {
   busy: boolean
   /** Có giá trị = không cho gửi (ví dụ chỉ có quyền xem): hiện câu giải thích thay cho ô nhập */
   disabledReason?: string
-  /** Không truyền `onAddFiles` = không có đính kèm (ví dụ khách chat qua liên kết chia sẻ): ẩn nút kẹp giấy */
+  /** Ẩn menu đính kèm ở các cuộc trò chuyện không hỗ trợ tải tệp lên. */
   attachments?: PendingFile[]
   onAddFiles?: (files: File[]) => void
   onRemoveAttachment?: (key: string) => void
@@ -50,28 +51,118 @@ export default function Composer({
   maxUploadBytes = 5 * 1024 * 1024,
 }: Props) {
   const { t } = useI18n()
-  const ref = useRef<HTMLTextAreaElement>(null)
+  const layout = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const imageInput = useRef<HTMLInputElement>(null)
+  const attachGroup = useRef<HTMLDivElement>(null)
+  const attachButton = useRef<HTMLButtonElement>(null)
+  const sendGroup = useRef<HTMLDivElement>(null)
+  const attachMenuId = useId()
+  const [attachOpen, setAttachOpen] = useState(false)
+  const hasAttachments = !!onAddFiles
+  const canAttach = hasAttachments && !busy && attachments.length < MAX_ATTACHMENTS
+  const showAttachMenu = canAttach && !disabledReason && attachOpen
   const uploading = attachments.some((a) => a.status === 'uploading')
   const hasReadyFile = attachments.some((a) => a.status === 'ready')
 
-  // Ô nhập tự cao dần theo nội dung (tối đa ~6 dòng).
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
-  }, [value])
+  const fitDraft = useCallback((focused = document.activeElement === input.current) => {
+    const row = layout.current
+    const el = input.current
+    if (!row || !el || !sendGroup.current) return
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Enter gửi, Shift+Enter xuống dòng; đang gõ dấu tiếng Việt (IME) thì Enter không được gửi.
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault()
-      if (!busy && !uploading && (value.trim() || hasReadyFile)) onSend()
+    el.style.height = 'auto'
+    const editing = focused && window.matchMedia('(pointer: coarse)').matches
+    row.toggleAttribute('data-editing', editing)
+    let expanded = editing || el.value.includes('\n')
+    if (el.value && !expanded) {
+      // Measure at the width between the buttons so both layouts use the same wrapping threshold.
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+      const attachWidth = attachGroup.current ? attachGroup.current.offsetWidth + gap : 0
+      const compactWidth = row.clientWidth - attachWidth - sendGroup.current.offsetWidth - gap
+      el.style.width = `${Math.max(1, compactWidth)}px`
+      el.style.overflowY = 'hidden'
+      expanded = el.scrollHeight > el.clientHeight
+      el.style.removeProperty('width')
+      el.style.removeProperty('overflow-y')
     }
-  }
+    row.toggleAttribute('data-expanded', expanded)
+    if (expanded) el.style.height = `${el.scrollHeight}px`
+  }, [])
+
+  useLayoutEffect(fitDraft, [fitDraft, value, disabledReason, hasAttachments])
+
+  useLayoutEffect(() => {
+    const row = layout.current
+    if (!row || typeof ResizeObserver === 'undefined') return
+    let width = row.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (row.clientWidth === width) return
+      width = row.clientWidth
+      fitDraft()
+    })
+    observer.observe(row)
+    void document.fonts?.ready.then(() => fitDraft())
+    return () => observer.disconnect()
+  }, [disabledReason, fitDraft])
+
+  useEffect(() => {
+    if (!showAttachMenu) return
+    const dismiss = (e: PointerEvent) => {
+      if (e.target instanceof Node && !attachGroup.current?.contains(e.target)) setAttachOpen(false)
+    }
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setAttachOpen(false)
+      if (attachGroup.current?.contains(document.activeElement)) attachButton.current?.focus({ preventScroll: true })
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [showAttachMenu])
+
+  useEffect(() => {
+    if (disabledReason) return
+    const focusOnEnter = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.repeat) return
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.target !== document.body && event.target !== document.documentElement) return
+      if (window.matchMedia('(pointer: coarse)').matches || document.querySelector('dialog[open]')) return
+
+      const field = input.current
+      if (!field) return
+      event.preventDefault()
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(field.value.length, field.value.length)
+    }
+    document.addEventListener('keydown', focusOnEnter)
+    return () => document.removeEventListener('keydown', focusOnEnter)
+  }, [disabledReason])
 
   const canSend = !busy && !uploading && (value.trim().length > 0 || hasReadyFile)
+  const send = () => {
+    if (!canSend) return
+    if (window.matchMedia('(pointer: coarse)').matches) input.current?.blur()
+    setAttachOpen(false)
+    onSend()
+  }
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Bàn phím cảm ứng dùng Return để xuống hàng. Desktop vẫn dùng Enter để gửi.
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || window.matchMedia('(pointer: coarse)').matches) return
+    e.preventDefault()
+    if (!e.repeat) send()
+  }
+
+  const handleFiles = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.currentTarget.files ?? [])
+    e.currentTarget.value = '' // cho phép chọn lại đúng tệp vừa bỏ
+    if (files.length > 0) onAddFiles?.(files)
+  }
 
   if (disabledReason) {
     return (
@@ -84,30 +175,38 @@ export default function Composer({
   }
 
   return (
-    <div className="flex flex-col items-center gap-2.5 px-4 pb-3 pt-2 sm:px-8">
-      <div className="box-border flex w-full max-w-[860px] min-w-0 flex-col gap-1.5 rounded-2xl border border-field bg-surface px-1.5 py-1.5 focus-within:border-accent sm:gap-2 sm:px-2 sm:py-2">
+    <div className="chat-composer-dock relative z-10 flex min-w-0 shrink-0 flex-col items-center gap-2 px-3 pt-2 pb-3 sm:px-8">
+      <div
+        className="chat-composer-glass relative box-border flex w-full max-w-[860px] min-w-0 flex-col gap-1 p-2 sm:gap-1.5 sm:p-2.5"
+        onMouseDown={(e) => {
+          // Keep the toolbar in place between pressing a button and its click on touch devices.
+          if (layout.current?.hasAttribute('data-editing') && e.target instanceof Element && e.target.closest('button')) {
+            e.preventDefault()
+          }
+        }}
+      >
         {attachments.length > 0 && (
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label={t('chat.attach')}>
+          <ul className="m-0 flex max-h-24 list-none flex-wrap gap-2 overflow-y-auto p-0" aria-label={t('chat.attach')}>
             {attachments.map((a) => (
               <li
                 key={a.key}
-                className={`flex max-w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[13px] ${
+                className={`flex min-w-0 max-w-full items-center gap-2 rounded-xl border py-1 pr-1 pl-2.5 text-[13px] ${
                   a.status === 'error' ? 'border-[#E7B4B6] bg-[#FDF3F3] text-[#8A1216] dark:border-[#7A2A2E] dark:bg-[#2A1416] dark:text-[#FFB4B7]' : 'border-line bg-tint text-heading'
                 }`}
               >
                 <Icon name={a.kind === 'pdf' ? 'doc' : 'image'} size={16} className="flex-none" />
-                <span className="min-w-0 max-w-[45vw] truncate sm:max-w-[14rem]" title={a.name}>
-                  {a.name}
-                </span>
-                <span className="flex-none text-xs">
-                  {a.status === 'uploading' ? t('chat.attach.uploading') : a.status === 'error' ? a.error : formatBytes(a.size)}
-                </span>
+                <div className="min-w-0 max-w-[13rem] leading-snug">
+                  <span className="block truncate" title={a.name}>{a.name}</span>
+                  <span className="block text-xs [overflow-wrap:anywhere]">
+                    {a.status === 'uploading' ? t('chat.attach.uploading') : a.status === 'error' ? a.error : formatBytes(a.size)}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => onRemoveAttachment?.(a.key)}
                   aria-label={`${t('chat.attach.remove')}: ${a.name}`}
                   title={t('chat.attach.remove')}
-                  className="inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-current hover:bg-black/10"
+                  className="chat-glass-button inline-flex size-9 flex-none cursor-pointer items-center justify-center rounded-xl text-current"
                 >
                   <Icon name="close" size={14} />
                 </button>
@@ -115,69 +214,103 @@ export default function Composer({
             ))}
           </ul>
         )}
-        <div className="flex min-w-0 items-end gap-1 sm:gap-2">
-          {onAddFiles && (
-            <>
-              <button
-                type="button"
-                disabled={busy || attachments.length >= MAX_ATTACHMENTS}
-                onClick={() => fileInput.current?.click()}
-                aria-label={t('chat.attach')}
-                title={fillTemplate(t('chat.attachHint'), { max: formatBytes(maxUploadBytes), count: MAX_ATTACHMENTS })}
-                className="inline-flex size-10 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-tint text-accent hover:bg-bubble-user disabled:cursor-not-allowed disabled:opacity-50 sm:size-11"
-              >
-                <Icon name="clip" />
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                accept={ATTACH_ACCEPT}
-                className="hidden"
-                onChange={(e) => {
-                  const files = Array.from(e.target.files ?? [])
-                  e.target.value = '' // cho phép chọn lại đúng tệp vừa bỏ
-                  if (files.length > 0) onAddFiles(files)
-                }}
-              />
-            </>
-          )}
+        <div ref={layout} data-attachments={hasAttachments ? '' : undefined} className="chat-composer-layout grid min-w-0 items-center gap-x-2 gap-y-1">
           <label htmlFor="question" className="sr-only">{t('chat.questionLabel')}</label>
           <textarea
-            ref={ref}
+            ref={input}
             id="question"
             rows={1}
             value={value}
             maxLength={MAX_LENGTH}
             placeholder={t('chat.placeholder')}
             onChange={(e) => onChange(e.target.value)}
+            onFocus={() => fitDraft(true)}
+            onBlur={() => fitDraft(false)}
             onKeyDown={handleKeyDown}
-            className="min-h-10 min-w-0 flex-1 resize-none border-0 bg-transparent px-0.5 py-2 font-sans text-sm font-light leading-5 text-heading outline-0 placeholder:text-muted sm:min-h-11 sm:px-1 sm:py-2.5 sm:text-[15px] sm:leading-6"
+            className="chat-composer-input block min-h-10 min-w-0 w-full resize-none overflow-y-auto border-0 bg-transparent px-2 py-2 font-sans text-base font-normal leading-6 text-heading outline-0 placeholder:text-muted"
           />
-          {busy ? (
-            <button
-              type="button"
-              onClick={onStop}
-              aria-label={t('chat.stop')}
-              title={t('chat.stop')}
-              className="inline-flex size-10 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-heading text-surface hover:opacity-85 sm:size-11"
+          {onAddFiles && (
+            <div
+              ref={attachGroup}
+              className="chat-composer-attach flex"
+              onBlur={(e) => {
+                if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setAttachOpen(false)
+              }}
             >
-              <Icon name="stop" size={18} fill="currentColor" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onSend}
-              disabled={!canSend}
-              aria-label={t('chat.send')}
-              className="inline-flex size-10 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-ctu-navy text-white hover:bg-ctu-navy-dark disabled:cursor-not-allowed disabled:opacity-50 sm:size-11"
-            >
-              <Icon name="arrow" size={18} strokeWidth={2} />
-            </button>
+              <button
+                ref={attachButton}
+                type="button"
+                disabled={!canAttach}
+                onClick={() => setAttachOpen((open) => !open)}
+                aria-label={t('chat.attach')}
+                aria-expanded={showAttachMenu}
+                aria-controls={showAttachMenu ? attachMenuId : undefined}
+                title={fillTemplate(t('chat.attachHint'), { max: formatBytes(maxUploadBytes), count: MAX_ATTACHMENTS })}
+                className="chat-glass-button inline-flex size-11 cursor-pointer items-center justify-center rounded-full text-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Icon name={showAttachMenu ? 'close' : 'plus'} size={22} />
+              </button>
+              {showAttachMenu && (
+                <div id={attachMenuId} role="group" aria-label={t('chat.attach')} className="chat-glass-panel absolute bottom-full left-0 z-20 mb-2 grid w-52 max-w-full gap-1 rounded-2xl p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachOpen(false)
+                      fileInput.current?.click()
+                    }}
+                    className="chat-glass-button flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 text-left font-sans text-sm text-heading"
+                  >
+                    <Icon name="doc" size={18} className="flex-none text-accent" />
+                    {t('chat.attach.file')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachOpen(false)
+                      imageInput.current?.click()
+                    }}
+                    className="chat-glass-button flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 text-left font-sans text-sm text-heading"
+                  >
+                    <Icon name="image" size={18} className="flex-none text-accent" />
+                    {t('chat.attach.photo')}
+                  </button>
+                </div>
+              )}
+              <input ref={fileInput} type="file" multiple accept={PDF_TYPE} className="hidden" onChange={handleFiles} />
+              <input
+                ref={imageInput} type="file" multiple accept={IMAGE_TYPES.join(',')} className="hidden" onChange={handleFiles}
+              />
+            </div>
           )}
+          <div ref={sendGroup} className="chat-composer-send flex">
+            {busy ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachOpen(false)
+                  onStop()
+                }}
+                aria-label={t('chat.stop')}
+                title={t('chat.stop')}
+                className="chat-glass-button inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-full text-heading"
+              >
+                <Icon name="stop" size={18} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={send}
+                disabled={!canSend}
+                aria-label={t('chat.send')}
+                className="chat-glass-button chat-glass-primary inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-full text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Icon name="arrow" size={18} strokeWidth={2} />
+              </button>
+            )}
+          </div>
         </div>
       </div>
-      <p className="m-0 text-center text-xs">{t('chat.disclaimer')}</p>
+      <p className="chat-composer-disclaimer m-0 max-w-[860px] text-center text-xs leading-normal">{t('chat.disclaimer')}</p>
     </div>
   )
 }

@@ -36,7 +36,7 @@ function listTimezones(current: string): string[] {
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
 const fieldClass =
-  'box-border min-h-11 min-w-0 w-full rounded-lg border border-field bg-surface px-3.5 py-2 font-sans text-[15px] text-heading outline-accent'
+  'box-border min-h-11 min-w-0 w-full rounded-xl border border-field bg-surface px-3.5 py-2 font-sans text-base text-heading outline-accent sm:rounded-lg sm:text-[15px]'
 const labelClass = 'mb-1.5 block text-sm font-normal text-heading'
 
 /** Biểu mẫu chỉnh thông tin: chỉ được gắn khi hộp thoại mở nên mỗi lần mở đều bắt đầu từ dữ liệu mới nhất của tài khoản. */
@@ -92,16 +92,16 @@ function ProfileForm({ onClose, maxAvatarBytes }: { onClose: () => void; maxAvat
 
   return (
     <form onSubmit={handleSubmit} onChange={() => saveState !== 'idle' && setSaveState('idle')} className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:space-y-7 sm:p-6 lg:p-8">
         <section aria-labelledby="profile-info-title" className="min-w-0">
-          <div className="mb-5">
+          <div className="mb-3 sm:mb-5">
             <h3 id="profile-info-title" className="m-0 text-lg">{t('profile.sectionInfo')}</h3>
-            <p className="mb-0 mt-1 text-sm">{t('profile.infoHint')}</p>
+            <p className="mb-0 mt-1 hidden text-sm sm:block">{t('profile.infoHint')}</p>
           </div>
-          <div className="mb-6 rounded-xl border border-line bg-tint/40 p-4 sm:p-5 [&>div]:mb-0">
+          <div className="mb-4 rounded-2xl border border-line bg-tint/40 p-3 sm:mb-6 sm:rounded-xl sm:p-5 [&>div]:mb-0">
             <AvatarEditor maxBytes={maxAvatarBytes} />
           </div>
-          <div className="grid min-w-0 gap-5 lg:grid-cols-2">
+          <div className="grid min-w-0 gap-4 sm:gap-5 lg:grid-cols-2">
             <div className="min-w-0 lg:col-span-2">
               <label htmlFor="profile-email" className={labelClass}>
                 {t('profile.email')}
@@ -143,16 +143,16 @@ function ProfileForm({ onClose, maxAvatarBytes }: { onClose: () => void; maxAvat
           </div>
         </section>
 
-        <section aria-labelledby="profile-prefs-title" className="min-w-0 border-t border-line pt-6">
+        <section aria-labelledby="profile-prefs-title" className="min-w-0 border-t border-line pt-4 sm:pt-6">
           <h3 id="profile-prefs-title" className="mb-4 mt-0 text-lg">{t('profile.sectionPrefs')}</h3>
           <div className="grid min-w-0 gap-5">
             <fieldset className="m-0 min-w-0 border-0 p-0">
               <legend className={`${labelClass} p-0`}>{t('profile.theme')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-3 gap-2">
                 {themeOptions.map((o) => (
                   <label
                     key={o.value}
-                    className={`flex min-h-12 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm ${
+                    className={`flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2.5 rounded-xl border px-1.5 py-2 text-center text-xs has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent sm:min-h-12 sm:justify-start sm:rounded-lg sm:px-3 sm:text-left sm:text-sm ${
                       theme === o.value ? 'border-accent bg-tint text-heading' : 'border-line'
                     }`}
                   >
@@ -162,7 +162,7 @@ function ProfileForm({ onClose, maxAvatarBytes }: { onClose: () => void; maxAvat
                       value={o.value}
                       checked={theme === o.value}
                       onChange={() => setTheme(o.value)}
-                      className="size-4 flex-none accent-[var(--accent)]"
+                      className="sr-only accent-[var(--accent)] sm:not-sr-only sm:size-4 sm:flex-none"
                     />
                     {t(o.label)}
                   </label>
@@ -191,15 +191,15 @@ function ProfileForm({ onClose, maxAvatarBytes }: { onClose: () => void; maxAvat
         </section>
       </div>
 
-      <div className="flex shrink-0 flex-col gap-3 border-t border-line bg-surface p-4 sm:flex-row sm:flex-wrap sm:items-center sm:px-6 lg:px-8">
+      <div className="profile-safe-bottom grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 border-t border-line bg-surface px-4 pt-3 sm:flex sm:flex-wrap sm:gap-3 sm:px-6 sm:py-4 lg:px-8">
         <button
           type="submit"
           disabled={saveState === 'saving' || !birthdayValid}
-          className="min-h-11 w-full cursor-pointer rounded-lg border-0 bg-ctu-navy px-6 py-2.5 font-sans text-base font-semibold text-white hover:bg-ctu-navy-dark disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          className="min-h-11 w-full cursor-pointer rounded-xl border-0 bg-ctu-navy px-3 py-2.5 font-sans text-sm font-semibold text-white hover:bg-ctu-navy-dark disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:rounded-lg sm:px-6 sm:text-base"
         >
           {t(saveState === 'saving' ? 'profile.saving' : 'profile.save')}
         </button>
-        <span role="status" aria-live="polite" className={`text-sm ${saveState === 'idle' || saveState === 'saving' ? 'sr-only' : ''}`}>
+        <span role="status" aria-live="polite" className={`-order-1 col-span-2 text-sm sm:order-none ${saveState === 'idle' || saveState === 'saving' ? 'sr-only' : ''}`}>
           {saveState === 'saved' && (
             <span className="inline-flex items-center gap-1.5 text-[#14602F] dark:text-[#8AD9A8]">
               <Icon name="check" size={18} strokeWidth={2.2} />
@@ -211,7 +211,7 @@ function ProfileForm({ onClose, maxAvatarBytes }: { onClose: () => void; maxAvat
         <button
           type="button"
           onClick={handleLogout}
-          className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border-0 bg-[#B3261E] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#8C1D18] dark:bg-[#C93C3C] dark:hover:bg-[#A82F2F] sm:ml-auto sm:w-auto"
+          className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 font-sans text-sm font-semibold text-[#8A1216] hover:bg-tint sm:ml-auto sm:gap-2 sm:rounded-lg sm:border-0 sm:bg-[#B3261E] sm:px-4 sm:text-white sm:hover:bg-[#8C1D18] dark:text-[#FFB4B7] sm:dark:bg-[#C93C3C] sm:dark:text-white sm:dark:hover:bg-[#A82F2F]"
         >
           <Icon name="logout" size={18} />
           {t('profile.logout')}
@@ -244,14 +244,23 @@ const tabHints: Record<TabId, TranslationKey> = {
   donate: 'profile.tab.donateHint',
 }
 
-/** Tab dọc: mũi tên lên/xuống đổi tab, Home/End nhảy về đầu/cuối. */
+const VERTICAL_TABS_QUERY = '(min-width: 40rem)'
+
 function Tabs({ tabs, active, onChange }: { tabs: TabId[]; active: TabId; onChange: (tab: TabId) => void }) {
   const { t } = useI18n()
+  const [vertical, setVertical] = useState(() => window.matchMedia(VERTICAL_TABS_QUERY).matches)
+  useEffect(() => {
+    const layout = window.matchMedia(VERTICAL_TABS_QUERY)
+    const update = (event: MediaQueryListEvent) => setVertical(event.matches)
+    layout.addEventListener('change', update)
+    return () => layout.removeEventListener('change', update)
+  }, [])
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const index = tabs.indexOf(active)
     let next = index
-    if (e.key === 'ArrowDown') next = (index + 1) % tabs.length
-    else if (e.key === 'ArrowUp') next = (index - 1 + tabs.length) % tabs.length
+    if (e.key === (vertical ? 'ArrowDown' : 'ArrowRight')) next = (index + 1) % tabs.length
+    else if (e.key === (vertical ? 'ArrowUp' : 'ArrowLeft')) next = (index - 1 + tabs.length) % tabs.length
     else if (e.key === 'Home') next = 0
     else if (e.key === 'End') next = tabs.length - 1
     else return
@@ -260,7 +269,7 @@ function Tabs({ tabs, active, onChange }: { tabs: TabId[]; active: TabId; onChan
     document.getElementById(`profile-tab-${tabs[next]}`)?.focus()
   }
   return (
-    <div role="tablist" aria-label={t('profile.dialogTitle')} aria-orientation="vertical" onKeyDown={onKeyDown} className="flex flex-col gap-1.5">
+    <div role="tablist" aria-label={t('profile.dialogTitle')} aria-orientation={vertical ? 'vertical' : 'horizontal'} onKeyDown={onKeyDown} className="grid auto-cols-fr grid-flow-col gap-1 sm:flex sm:flex-col sm:gap-1.5">
       {tabs.map((id) => {
         const selected = id === active
         return (
@@ -275,14 +284,14 @@ function Tabs({ tabs, active, onChange }: { tabs: TabId[]; active: TabId; onChan
             title={t(tabLabels[id])}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(id)}
-            className={`flex min-h-12 min-w-0 cursor-pointer items-center justify-center gap-3 rounded-xl border-0 px-2 py-3 text-left font-sans outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent sm:justify-start sm:px-3 ${
-              selected ? 'bg-ctu-navy text-white shadow-sm' : 'bg-transparent text-muted hover:bg-surface hover:text-heading'
+            className={`flex min-h-12 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-0 px-1 py-2 text-center font-sans outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent sm:flex-row sm:justify-start sm:gap-3 sm:px-3 sm:py-3 sm:text-left ${
+              selected ? 'bg-bubble-user text-accent sm:bg-ctu-navy sm:text-white sm:shadow-sm' : 'bg-transparent text-muted hover:bg-surface hover:text-heading'
             }`}
           >
-            <Icon name={tabIcons[id]} size={21} className={`flex-none ${selected ? 'text-ctu-gold-active' : ''}`} />
-            <span className="sr-only min-w-0 sm:not-sr-only">
-              <span className="block text-sm font-semibold">{t(tabLabels[id])}</span>
-              <span className={`mt-0.5 block text-xs font-light ${selected ? 'text-white/75' : 'text-muted'}`}>{t(tabHints[id])}</span>
+            <Icon name={tabIcons[id]} size={21} className={`size-4 flex-none sm:size-[21px] ${selected ? 'sm:text-ctu-gold-active' : ''}`} />
+            <span className="min-w-0">
+              <span className="block text-[11px] font-semibold leading-tight min-[360px]:text-xs sm:text-sm">{t(tabLabels[id])}</span>
+              <span className={`mt-0.5 hidden text-xs font-light sm:block ${selected ? 'text-white/75' : 'text-muted'}`}>{t(tabHints[id])}</span>
             </span>
           </button>
         )
@@ -332,8 +341,8 @@ function ProfileBody({ onClose, initialTab }: { onClose: () => void; initialTab:
   const active = tabs.includes(tab) ? tab : 'settings'
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <aside className="flex w-16 shrink-0 flex-col gap-5 overflow-y-auto border-r border-line bg-tint/50 px-2 py-4 sm:w-56 sm:p-4 lg:w-60 lg:p-5">
+    <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <aside className="shrink-0 border-b border-line bg-tint/50 px-3 py-2 sm:flex sm:w-56 sm:flex-col sm:gap-5 sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-4 lg:w-60 lg:p-5">
         <Tabs tabs={tabs} active={active} onChange={setTab} />
         <div className="mt-auto hidden min-w-0 border-t border-line px-2 pt-4 sm:block">
           <p className="m-0 truncate text-sm font-semibold text-heading">{user?.name || user?.email}</p>
@@ -344,10 +353,10 @@ function ProfileBody({ onClose, initialTab }: { onClose: () => void; initialTab:
         <div id="profile-panel-settings" role="tabpanel" aria-labelledby="profile-tab-settings" tabIndex={0} hidden={active !== 'settings'} className="h-full min-w-0 outline-offset-[-2px] outline-accent">
           <ProfileForm onClose={onClose} maxAvatarBytes={listing?.max_upload_bytes ?? 5 * 1024 * 1024} />
         </div>
-        <div id="profile-panel-sources" role="tabpanel" aria-labelledby="profile-tab-sources" tabIndex={0} hidden={active !== 'sources'} className="h-full overflow-y-auto overscroll-contain p-4 outline-offset-[-2px] outline-accent sm:p-6 lg:p-8">
+        <div id="profile-panel-sources" role="tabpanel" aria-labelledby="profile-tab-sources" tabIndex={0} hidden={active !== 'sources'} className="profile-safe-bottom h-full overflow-y-auto overscroll-contain px-4 pt-4 outline-offset-[-2px] outline-accent sm:p-6 lg:p-8">
           <SourcePicker />
         </div>
-        <div id="profile-panel-storage" role="tabpanel" aria-labelledby="profile-tab-storage" tabIndex={0} hidden={active !== 'storage'} className="h-full overflow-y-auto overscroll-contain p-4 outline-offset-[-2px] outline-accent sm:p-6 lg:p-8">
+        <div id="profile-panel-storage" role="tabpanel" aria-labelledby="profile-tab-storage" tabIndex={0} hidden={active !== 'storage'} className="profile-safe-bottom h-full overflow-y-auto overscroll-contain px-4 pt-4 outline-offset-[-2px] outline-accent sm:p-6 lg:p-8">
           {listing ? (
             <MyFiles listing={listing} onChange={setListing} className="mt-0" />
           ) : (
@@ -357,8 +366,8 @@ function ProfileBody({ onClose, initialTab }: { onClose: () => void; initialTab:
           )}
         </div>
         {donate?.has_qr && (
-          <div id="profile-panel-donate" role="tabpanel" aria-labelledby="profile-tab-donate" tabIndex={0} hidden={active !== 'donate'} className="h-full overflow-y-auto overscroll-contain p-4 outline-offset-[-2px] outline-accent sm:p-6 lg:p-8">
-            <DonateSection info={donate} className="mt-0" />
+          <div id="profile-panel-donate" role="tabpanel" aria-labelledby="profile-tab-donate" tabIndex={0} hidden={active !== 'donate'} className="profile-safe-bottom h-full overflow-y-auto overscroll-contain px-4 pt-4 outline-offset-[-2px] outline-accent sm:p-6 lg:p-8">
+            <DonateSection info={donate} className="mt-0" compact />
           </div>
         )}
       </div>
@@ -368,7 +377,7 @@ function ProfileBody({ onClose, initialTab }: { onClose: () => void; initialTab:
 
 type Props = { open: boolean; onClose: () => void; /** true = mở thẳng tab Dung lượng */ scrollToFiles?: boolean }
 
-/** Hộp thoại cài đặt rộng, tab dọc bên trái và nội dung cuộn riêng. */
+/** Hộp thoại cài đặt với nội dung cuộn riêng. */
 export default function ProfileDialog({ open, onClose, scrollToFiles = false }: Props) {
   const { t } = useI18n()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -388,10 +397,10 @@ export default function ProfileDialog({ open, onClose, scrollToFiles = false }: 
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose() // bấm ra ngoài thì đóng
       }}
-      className="m-auto h-[min(92dvh,860px)] max-h-[92dvh] w-[calc(100%-24px)] max-w-[1280px] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-muted shadow-[0_24px_60px_rgba(0,0,0,.35)] backdrop:bg-black/50"
+      className="profile-dialog m-auto h-[min(92dvh,860px)] max-h-[92dvh] w-[calc(100%-24px)] max-w-[1280px] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-muted shadow-[0_24px_60px_rgba(0,0,0,.35)] backdrop:bg-black/50"
     >
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-6 lg:px-8">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2 sm:px-6 sm:py-4 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <span className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-tint text-accent sm:inline-flex"><Icon name="settings" size={23} /></span>
             <div className="min-w-0">
@@ -403,7 +412,7 @@ export default function ProfileDialog({ open, onClose, scrollToFiles = false }: 
             type="button"
             onClick={onClose}
             aria-label={t('ref.close')}
-            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-heading hover:bg-tint"
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-tint text-heading hover:bg-bubble-user sm:rounded-lg sm:bg-transparent"
           >
             <Icon name="close" />
           </button>

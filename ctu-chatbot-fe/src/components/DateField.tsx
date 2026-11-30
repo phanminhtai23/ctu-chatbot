@@ -46,7 +46,7 @@ export default function DateField({ id, value, onChange, min, max, className = '
         aria-invalid={invalid}
         aria-describedby={`${id}-hint`}
         onChange={(e) => apply(maskDate(e.target.value))}
-        className="box-border min-h-11 w-full rounded-lg border border-field bg-surface py-2 pl-3.5 pr-12 font-sans text-[15px] text-heading outline-accent aria-[invalid=true]:border-[#D64545]"
+        className="box-border min-h-11 w-full rounded-xl border border-field bg-surface py-2 pl-3.5 pr-12 font-sans text-base text-heading outline-accent aria-[invalid=true]:border-[#D64545] sm:rounded-lg sm:text-[15px]"
       />
       <button
         type="button"

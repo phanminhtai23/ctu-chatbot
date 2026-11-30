@@ -175,9 +175,6 @@ export default function Landing() {
                   <Icon name="arrow" size={20} />
                 </a>
                 <a href="#can-cu" className="lp-hero__secondary">
-                  <span>
-                    <Icon name="arrow" size={16} />
-                  </span>
                   {t('landing.hero.preview')}
                 </a>
               </div>

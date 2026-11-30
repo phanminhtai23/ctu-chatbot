@@ -28,7 +28,10 @@ export default function PrefToggles({ tone = 'default', compact = false, classNa
   return (
     <button
       type="button"
-      onClick={handleTheme}
+      onClick={(e) => {
+        if (e.detail > 0) e.currentTarget.blur() // bấm chuột/chạm thì không giữ viền focus; bàn phím (detail = 0) vẫn giữ
+        handleTheme()
+      }}
       aria-label={theme === 'dark' ? t('toggle.toLight') : t('toggle.toDark')}
       className={`inline-flex ${compact ? 'size-10' : 'size-10 sm:size-11'} cursor-pointer items-center justify-center rounded-lg border bg-transparent ${frame} ${className}`}
     >

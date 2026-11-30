@@ -216,6 +216,64 @@
 .lp-button--outline:hover {
   background: var(--tint);
 }
+/* Cặp nút kính ở header: nút theme trong suốt, "Vào chat" nhuộm xanh CTU. Header đã có blur nên nút chỉ cần nền và viền sáng. */
+.lp-header__tools {
+  --lp-btn-rim: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 0 0 1px rgb(255 255 255 / 0.65), inset 0 -8px 14px -10px rgb(13 71 161 / 0.14);
+  --lp-btn-line: 0 0 0 1px rgb(13 71 161 / 0.1);
+  --lp-btn-drop: 0 8px 18px -10px rgb(13 71 161 / 0.32);
+  --lp-btn-lift: 0 12px 24px -10px rgb(7 127 228 / 0.45);
+  --lp-cta-fill: linear-gradient(180deg, rgb(34 184 240 / 0.26), rgb(7 127 228 / 0.24));
+  --lp-cta-hover: linear-gradient(180deg, rgb(34 184 240 / 0.4), rgb(7 127 228 / 0.36));
+  --lp-cta-ink: #0d3f91;
+  --lp-cta-line: 0 0 0 1px rgb(7 127 228 / 0.28);
+}
+.dark .lp-header__tools {
+  --lp-btn-rim: inset 0 1px 0 rgb(255 255 255 / 0.34), inset 0 0 0 1px rgb(255 255 255 / 0.16);
+  --lp-btn-line: 0 0 transparent;
+  --lp-btn-drop: 0 6px 16px -8px rgb(3 14 40 / 0.5);
+  --lp-btn-lift: 0 8px 22px -8px rgb(120 180 255 / 0.4);
+  --lp-cta-fill: linear-gradient(180deg, rgb(64 152 248 / 0.78), rgb(26 98 214 / 0.8));
+  --lp-cta-hover: linear-gradient(180deg, rgb(84 168 255 / 0.88), rgb(34 110 228 / 0.88));
+  --lp-cta-ink: #fff;
+  --lp-cta-line: 0 6px 22px -6px rgb(46 136 255 / 0.55);
+}
+.lp-header__tools > .glass-btn {
+  --gb-text: var(--lp-ink);
+  --gb-bg: linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.28));
+  --gb-bg-hover: linear-gradient(180deg, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.5));
+  --gb-shadow: var(--lp-btn-rim), var(--lp-btn-line), var(--lp-btn-drop);
+  --gb-shadow-hover: var(--lp-btn-rim), var(--lp-btn-line), var(--lp-btn-lift);
+  --gb-hi: transparent;
+  --gb-sheen: transparent;
+  border: 0;
+  border-radius: 14px;
+}
+.dark .lp-header__tools > .glass-btn {
+  --gb-text: #fff;
+  --gb-bg: linear-gradient(180deg, rgb(190 215 255 / 0.24), rgb(190 215 255 / 0.12));
+  --gb-bg-hover: linear-gradient(180deg, rgb(205 225 255 / 0.36), rgb(205 225 255 / 0.2));
+}
+.dark .lp-header__tools > .glass-btn:not(.lp-menu-button) {
+  --gb-text: #ffdb52;
+}
+.lp-header__tools > .glass-cta {
+  height: 44px;
+  padding-block: 0;
+  --glass-ink: var(--lp-cta-ink);
+  --glass-fill: var(--lp-cta-fill);
+  --glass-hover-fill: var(--lp-cta-hover);
+  --glass-shadow: var(--lp-btn-rim), var(--lp-cta-line), var(--lp-btn-drop);
+  --glass-hover-shadow: var(--lp-btn-rim), var(--lp-cta-line), var(--lp-btn-lift);
+  border: 0;
+  border-radius: 14px;
+}
+.landing-page .lp-header__tools > :focus-visible {
+  outline: 2px solid rgb(7 127 228 / 0.75);
+  outline-offset: 2px;
+}
+.dark .landing-page .lp-header__tools > :focus-visible {
+  outline-color: rgb(91 187 255 / 0.85);
+}
 .lp-header__tools > .lp-menu-button {
   display: none;
   align-items: center;
@@ -320,24 +378,21 @@
 }
 .lp-hero__secondary {
   display: inline-flex;
-  min-height: 44px;
+  min-height: 52px;
   align-items: center;
-  gap: 8px;
+  padding: 13px 22px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.06));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 0 0 1px rgb(255 255 255 / 0.14);
   color: #eef6ff;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 400;
   text-decoration: none;
-}
-.lp-hero__secondary > span {
-  display: grid;
-  width: 27px;
-  height: 27px;
-  place-items: center;
-  border: 1px solid rgb(255 255 255 / 0.35);
-  border-radius: 50%;
+  transition: background 0.2s, transform 0.2s;
 }
 .lp-hero__secondary:hover {
-  color: var(--lp-gold);
+  transform: translateY(-2px);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.12));
 }
 .lp-hero__note {
   display: flex;
@@ -1057,7 +1112,8 @@
     padding-inline: 18px;
   }
   .lp-hero__secondary {
-    font-size: 13px;
+    padding-inline: 16px;
+    font-size: 15px;
   }
   .lp-feature {
     padding: 21px;
@@ -1109,7 +1165,8 @@
     letter-spacing: 0.06em;
   }
   .lp-hero__secondary {
-    font-size: 13px;
+    padding-inline: 16px;
+    font-size: 15px;
   }
   .lp-hero__foot {
     gap: 14px;
@@ -1437,8 +1494,8 @@
     font-size: 14px;
   }
   .lp-hero__secondary {
-    gap: 5px;
-    font-size: 12px;
+    padding-inline: 12px;
+    font-size: 14px;
   }
   .lp-document__index {
     display: none;

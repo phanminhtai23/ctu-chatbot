@@ -8,7 +8,7 @@ Căn cứ QĐ 3266/QĐ-ĐHCT:
 """
 
 from dataclasses import dataclass
-from math import ceil, floor, isfinite
+from math import ceil, isfinite
 
 from app.services.grades_courses import LETTER_POINTS
 
@@ -185,34 +185,70 @@ def _minimum_average_text(result: GpaAnalysis, target: RankPlan) -> str:
 
 
 def _letter_credit_options(result: GpaAnalysis, threshold: float) -> str:
-    """For each lower passing grade, use the largest whole credit count with A on the rest."""
+    """Số TC ÍT NHẤT phải đạt A, B+, B... để chạm mốc, ứng với từng mức điểm của phần còn lại."""
     credits = int(result.remaining)
     if credits != result.remaining or credits < 1:
         return ""
-    available_points = result.points_now + MAX_POINT * credits - threshold * result.counted_total
-    rows = []
-    minimum_a = credits
-    for letter, point in LETTER_POINTS.items():
-        if not LOWEST_PASSING_POINT <= point < MAX_POINT:
-            continue
-        other_credits = min(credits, floor((available_points + _EPS) / (MAX_POINT - point)))
-        if other_credits > 0:
-            a_credits = credits - other_credits
-            minimum_a = min(minimum_a, a_credits)
-            rows.append(f"| {letter} | {a_credits} | {other_credits} |")
-    if not rows:
+    needed_points = threshold * result.counted_total - result.points_now
+    passing = [(letter, point) for letter, point in LETTER_POINTS.items() if point >= LOWEST_PASSING_POINT]
+
+    def at_least(high: float, rest: float) -> int | None:
+        if high <= rest:
+            return None
+        count = max(0, ceil((needed_points - rest * credits - _EPS) / (high - rest)))
+        return count if count <= credits else None
+
+    # Chỉ xét phần còn lại ở mức điểm mà riêng nó CHƯA đủ chạm mốc; mức đủ rồi thì không cần thêm TC điểm cao.
+    rests = [(letter, point) for letter, point in passing if point * credits + _EPS < needed_points and point < MAX_POINT]
+    enough = [letter for letter, point in passing if point * credits + _EPS >= needed_points]
+    if not enough or not rests:
+        return ""
+    if at_least(MAX_POINT, rests[0][1]) == credits:
         return f"Để đạt mốc trước khi làm tròn, cần cả **{credits} tín chỉ đạt A** (Điều 22)."
+    columns = [(letter, point) for letter, point in passing if any(at_least(point, rest) is not None for _, rest in rests)]
+    rows = [
+        f"| {rest_letter} | " + " | ".join("-" if (n := at_least(point, rest)) is None else str(n) for _, point in columns) + " |"
+        for rest_letter, rest in rests
+    ]
+    lead = f"**Tối thiểu {at_least(MAX_POINT, rests[0][1])} tín chỉ A** nếu phần còn lại đều đạt {rests[0][0]}."
+    if enough[-1] != "A":
+        lead = f"Nếu cả {credits} tín chỉ đều đạt từ **{enough[-1]}** trở lên là đủ. {lead}"
+    dash = 'Dấu "-" là mức đó không đủ để chạm mốc. ' if any(" - " in row for row in rows) else ""
     return "\n".join([
-        f"**Tối thiểu {minimum_a} tín chỉ A** nếu phần còn lại đều đạt B+.",
+        lead,
         "",
-        "**Các phương án điểm chữ để đạt mốc trước khi làm tròn** (Điều 22). Mỗi dòng là một phương án riêng.",
+        f"**Số tín chỉ ít nhất phải đạt** trong {credits} tín chỉ còn lại, tính trước khi làm tròn (Điều 22). Mỗi ô là một phương án riêng:",
         "",
-        "| Điểm của các tín chỉ còn lại | Tín chỉ A tối thiểu | Tín chỉ ở mức điểm đó tối đa |",
-        "| --- | ---: | ---: |",
+        "| Các tín chỉ khác đạt | " + " | ".join(f"TC {letter} ít nhất" for letter, _ in columns) + " |",
+        "| --- |" + " ---: |" * len(columns),
         *rows,
         "",
-        "Khi áp dụng, các tín chỉ phải ghép theo số tín chỉ của từng học phần vì mỗi môn nhận một điểm chữ.",
+        f"{dash}Khi áp dụng, nhớ ghép theo số tín chỉ của từng học phần vì mỗi môn nhận một điểm chữ.",
     ])
+
+
+def highest_plan(result: GpaAnalysis) -> RankPlan | None:
+    """Hạng cao nhất còn đạt được; None nếu không chạm hạng nào, hoặc mục tiêu người dùng hỏi đã là mức đó hay cao hơn."""
+    best = next((item for item in result.plans if item.achievable), None)
+    target = result.target
+    if best and target and target.achievable and target.threshold >= best.threshold:
+        return None
+    return best
+
+
+def _highest_rank_section(result: GpaAnalysis) -> list[str]:
+    item = highest_plan(result)
+    if item is None:
+        if any(plan.achievable for plan in result.plans):
+            return []  # đã trình bày ở phần mục tiêu
+        return ["Với số tín chỉ này, ĐTBCTL chưa chạm được mốc **2,00** của hạng trung bình (Điều 34)."]
+    title = f"**Hạng cao nhất bạn còn có thể đạt về điểm: loại {item.rank}** (từ {_g(item.threshold)}, Điều 34)."
+    if item.needed_average is None:
+        return [title]
+    parts = [title, _minimum_average_text(result, item)]
+    if not item.guaranteed and result.max_gpa + _EPS >= item.threshold:
+        parts.append(_letter_credit_options(result, item.threshold))
+    return [part for part in parts if part]
 
 
 def format_projection(facts: GpaFacts, result: GpaAnalysis) -> str:
@@ -253,6 +289,7 @@ def format_projection(facts: GpaFacts, result: GpaAnalysis) -> str:
             options = _letter_credit_options(result, target.threshold)
             if options:
                 lines.append(options)
+    lines.extend(_highest_rank_section(result))
     if facts.assumed_all_counted:
         lines.append("Bạn cho mình biết số tín chỉ không tính điểm trong phần đã học và trong cả chương trình để mình tính lại theo số thực tế nhé.")
     return "\n\n".join(lines)
@@ -285,21 +322,28 @@ def format_report(facts: GpaFacts, result: GpaAnalysis) -> str:
         )
     else:
         lines.append("- Đã học hết số TC được tính điểm: ĐTBCTL hiện tại cũng là kết quả cuối cùng.")
-    lines.append("- Điểm trung bình cần đạt ở phần còn lại để đạt từng hạng:")
-    for item in result.plans:
+    lines.append("- Điểm trung bình cần đạt ở phần còn lại (chỉ nêu hạng/mốc người dùng hỏi và hạng cao nhất còn đạt được, KHÔNG bàn các hạng thấp hơn):")
+    # Chỉ hạng người dùng hỏi và hạng cao nhất còn đạt được; hạng thấp hơn không cần bàn.
+    best = highest_plan(result)
+    shown = [item for item in (result.target, best) if item is not None] or result.plans[-1:]
+    for item in shown:
         if item.needed_average is None:
             verdict = "ĐẠT" if item.achievable else "KHÔNG đạt"
             lines.append(f"  + loại {item.rank} (từ {_g(item.threshold)}): {verdict}")
             continue
         verdict = "CÓ THỂ" if item.achievable else "KHÔNG THỂ"
         needed = _g(item.needed_average)
-        if item.needed_average <= _EPS:
-            note = "đã chắc chắn đạt, kể cả khi điểm phần còn lại thấp"
+        if item.needed_average <= _EPS or item.guaranteed:
+            note = "đã chắc chắn đạt, nếu các học phần còn lại đều từ D trở lên"
         elif item.needed_average <= MAX_POINT + _EPS:
             note = f"cần điểm trung bình {needed}/4,00 ở phần còn lại"
         else:
             note = f"cần điểm trung bình {needed}, vượt mức tối đa 4,00"
         lines.append(f"  + loại {item.rank} (từ {_g(item.threshold)}): {verdict} ({note})")
+        if item.achievable and not item.guaranteed and result.max_gpa + _EPS >= item.threshold:
+            options = _letter_credit_options(result, item.threshold)
+            if options:
+                lines.append(f"    Số tín chỉ A, B+, B... ít nhất cần đạt cho loại {item.rank} (trình bày nguyên bảng này):\n{options}")
     if result.target is not None:
         tgt = result.target
         verdict = "CÓ THỂ" if tgt.achievable else "KHÔNG THỂ"

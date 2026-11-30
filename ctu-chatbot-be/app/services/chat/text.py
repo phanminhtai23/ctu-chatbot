@@ -1,3 +1,4 @@
+import re
 from langchain_core.messages import BaseMessage
 
 
@@ -13,3 +14,16 @@ def message_text(message: BaseMessage) -> str:
         elif isinstance(block, dict) and block.get("type") == "text":
             parts.append(str(block.get("text", "")))
     return "".join(parts)
+
+
+_ENGLISH_WORDS = re.compile(
+    r"\b(?:the|is|are|am|my|me|i|you|your|what|which|how|when|where|why|can|could|do|does|have|has|with|of|to|for|and|in|on|if|will|would|should)\b"
+)
+
+
+def is_english(text: str) -> bool:
+    """Nhận diện tiếng Anh một cách bảo thủ: không có dấu tiếng Việt và có từ ba từ chức năng tiếng Anh khác nhau."""
+    lowered = text.lower()
+    if re.search(r"[à-ỹđ]", lowered):
+        return False
+    return len(set(_ENGLISH_WORDS.findall(lowered))) >= 3

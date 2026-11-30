@@ -20,7 +20,7 @@ from typing import Protocol
 from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
 
 from app.services.chat.gpa_projection import GPA_SCOPE_QUESTION, GpaReply, ask_for_gpa_credits, credit_followup
-from app.services.chat.text import message_text
+from app.services.chat.text import is_english, message_text
 from app.services.grades import GpaFacts, analyze, format_projection, format_report
 from app.services.grades_courses import CumulativeBaseline, Course, format_courses_answer, format_courses_report, make_course
 from app.services.rules import (
@@ -60,6 +60,11 @@ _SCORE10_SCALE = re.compile(r"thang (?:10|mười)\b|10-point scale", re.IGNOREC
 _COURSE_NUMERIC_SCORE = re.compile(rf"{_CREDIT_AMOUNT}\s+(?:(?:được|đạt|điểm)\s+)?([+-]?\d+(?:[.,]\d+)?)\b", re.IGNORECASE)
 _COURSE_LETTER = re.compile(rf"{_CREDIT_AMOUNT}\s+(?:điểm\s+)?[abcdfmiw](?:\+)?\b", re.IGNORECASE)
 _TRANSCRIPT_MESSAGES = 6
+# Câu hỏi còn ý khác ngoài phép tính: để LLM diễn đạt dựa trên kết quả tính sẵn.
+_NEEDS_EXPLANATION = re.compile(
+    r"vì sao|tại sao|giải thích|nghĩa là|cải thiện|điểm f\b|học bổng|học phí|kỷ luật",
+    re.IGNORECASE,
+)
 
 EXTRACT_PROMPT = """Bạn là bộ trích xuất số liệu. Đọc câu mới nhất cùng các tin nhắn liên quan của sinh viên rồi trả về DUY NHẤT một đối tượng JSON (không giải thích, không markdown). Các nhãn A, B, C, D chỉ chia nhóm hướng dẫn, KHÔNG dùng làm khóa JSON. Các khóa total_credits, done_credits, current_gpa, target_gpa, target_rank, excluded_done, excluded_total, included_done, included_total, courses, graduation, warning và scholarship đều ở cấp gốc. Chưa nói thì để null (hoặc [] với danh sách); KHÔNG bịa số liệu. Nếu câu mới chỉ hỏi khái niệm hoặc công thức chung, không trích số liệu cá nhân từ chủ đề cũ.
 
@@ -290,6 +295,7 @@ def build_report_from_extraction(
     semester: bool = False,
     cumulative: bool = False,
     course_source: str = "",
+    question: str = "",
 ) -> str | GpaReply:
     """Ghép các khối "KẾT QUẢ TÍNH SẴN" từ phản hồi trích số liệu (rỗng nếu không có gì áp dụng được)."""
     blocks: list[str] = []
@@ -323,6 +329,15 @@ def build_report_from_extraction(
             projection = (facts, result, len(blocks))
 
     graduation = parse_graduation(raw)
+    # Model hay chép ĐTBCTL hiện tại thành ĐTBCTL toàn khóa. Còn TC chưa học và không có dữ kiện giảm hạng thì đó chỉ là dự phóng.
+    if (
+        graduation is not None
+        and projection is not None
+        and projection[1].remaining > 0
+        and not graduation.f_credits
+        and not graduation.severe_discipline
+    ):
+        graduation = None
     if graduation is not None:
         outcome = evaluate_graduation(graduation)
         if outcome is not None:
@@ -338,7 +353,8 @@ def build_report_from_extraction(
 
     if projection is not None:
         facts, result, index = projection
-        if result.target is not None and not blocks:
+        direct = result.target is not None or (question and not _NEEDS_EXPLANATION.search(question))
+        if not blocks and direct and not is_english(question):
             return GpaReply(format_projection(facts, result))
         blocks.insert(index, format_report(facts, result))
     return "\n\n".join(blocks)
@@ -380,6 +396,7 @@ def build_gpa_report(llm: ChatModel, history: list[BaseMessage]) -> str | GpaRep
     try:
         report = build_report_from_extraction(
             raw, credit_updates, semester=semester, cumulative=cumulative, course_source=course_source,
+            question=question,
         )
     except Exception:  # noqa: BLE001 - số liệu trích sai kiểu không được làm hỏng cả lượt chat
         logger.exception("Không dựng được kết quả tính sẵn từ số liệu đã trích")

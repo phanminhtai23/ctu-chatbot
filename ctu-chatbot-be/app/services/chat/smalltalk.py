@@ -68,9 +68,9 @@ _REPLIES: dict[str, list[str]] = {
         "Tạm biệt! Khi nào cần mình cứ ghé lại, mình không đi đâu cả 😄",
     ],
     "who": [
-        "Mình là chatbot học vụ của Trường Đại học Cần Thơ 🤖 Mình trả lời các câu hỏi về Quy chế học vụ (QĐ 3266/QĐ-ĐHCT) và có thể giúp tính điểm trung bình, kèm trích dẫn Điều khoản.",
+        "Mình là chatbot học vụ của Trường Đại học Cần Thơ 🤖 Mình trả lời các câu hỏi về quy chế học vụ và các quy định khác của Trường, có thể giúp tính điểm trung bình, kèm trích dẫn Điều khoản.",
         "Mình là trợ lý ảo giúp sinh viên CTU tra cứu quy chế học vụ 📘 Hỏi mình về điểm, tín chỉ, cảnh báo học tập, học bổng, tốt nghiệp... mình sẽ trả lời kèm Điều khoản liên quan.",
-        "Mình là bạn đồng hành học vụ của sinh viên CTU ✨ Chuyên đọc quy chế (QĐ 3266/QĐ-ĐHCT) thay bạn và giải thích cho dễ hiểu.",
+        "Mình là bạn đồng hành học vụ của sinh viên CTU ✨ Chuyên đọc các quy định của Trường thay bạn và giải thích cho dễ hiểu.",
     ],
     "capabilities": [
         "Mình có thể giúp bạn:\n- Tra cứu Quy chế học vụ của CTU (điểm, tín chỉ, đăng ký học phần, cảnh báo học tập, học bổng, tốt nghiệp...) và trích dẫn Điều khoản.\n- Tính điểm trung bình học kỳ / tích lũy.\n- Tìm thông tin ngoài quy chế của Trường (học phí, ký túc xá, lịch...) khi cần.\n\nBạn cứ đặt câu hỏi nhé!",

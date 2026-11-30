@@ -7,10 +7,11 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.services.chat.gpa_assist import build_gpa_report, looks_like_gpa_question, parse_facts
+from app.services.chat.gpa_assist import build_gpa_report, build_report_from_extraction, looks_like_gpa_question, parse_facts
 from app.services.chat.gpa_projection import GPA_PENDING_KEY, GPA_SCOPE_QUESTION, GpaReply, projection_answer
 from app.services.chat.graph import build_chat_graph
-from app.services.grades import GpaFacts, analyze, format_projection, format_report, rank_of
+from app.services.grades import GpaFacts, _letter_credit_options, analyze, format_projection, format_report, rank_of
+from app.services.grades_courses import LETTER_POINTS
 
 
 def check(**kwargs):
@@ -132,12 +133,8 @@ def test_projection_lists_minimum_a_credits_for_each_grade():
     assert result is not None
     reply = format_projection(facts, result)
 
-    assert "| B+ | 45 | 6 |" in reply
-    assert "| B | 48 | 3 |" in reply
-    assert "| C+ | 49 | 2 |" in reply
-    assert "| C | 50 | 1 |" in reply
-    assert "| D+ | 50 | 1 |" in reply
-    assert "| D | 50 | 1 |" in reply
+    for row in ("| B+ | 45 |", "| B | 48 |", "| C+ | 49 |", "| C | 50 |", "| D+ | 50 |", "| D | 50 |"):
+        assert row in reply
     assert "trước khi làm tròn" in reply
     assert "**Tối thiểu 45 tín chỉ A**" in reply
     assert reply.index("ĐTBCTL) tối đa là **3,63**") < reply.index("**≈ 3,9333/4,00**") < reply.index("Tín chỉ tính điểm theo Điều 24")
@@ -162,6 +159,82 @@ def test_projection_always_reports_the_required_average_for_remaining_credits(cu
     assert result is not None
     reply = format_projection(facts, result)
     assert f"tối thiểu ở phần còn lại:** **{minimum}/4,00**" in reply and detail in reply
+
+
+def test_projection_without_target_only_covers_the_highest_reachable_rank():
+    facts = GpaFacts(151, 110, 3.4, excluded_done=15, excluded_total=15)
+    result = analyze(facts)
+    reply = format_projection(facts, result)
+    assert "tối đa là **3,58**" in reply
+    assert "cao nhất bạn còn có thể đạt về điểm: loại giỏi" in reply
+    assert "≈ 2,7366/4,00" in reply and "đều đạt từ **B** trở lên là đủ" in reply
+    assert "| Các tín chỉ khác đạt | TC A ít nhất | TC B+ ít nhất | TC B ít nhất |" in reply
+    assert "| C+ | 7 | 10 | 20 |" in reply and "| D | 24 | 29 | 36 |" in reply
+    for text in (reply, format_report(facts, result)):
+        assert "loại khá" not in text.lower() and "loại trung bình" not in text.lower()
+    assert "xuất sắc" not in reply
+
+
+@pytest.mark.parametrize("rank,done,gpa,present,absent", [
+    ("xuất sắc", 95, 3.4, ["không thể", "cao nhất bạn còn có thể đạt về điểm: loại giỏi", "| C+ | 7 | 10 | 20 |"], ["loại khá"]),
+    ("xuất sắc", 85, 3.4, ["có thể", "| B+ | 45 |"], ["cao nhất bạn còn", "loại giỏi", "loại khá"]),
+    ("khá", 85, 3.0, ["loại khá", "cao nhất bạn còn có thể đạt về điểm: loại"], ["loại trung bình"]),
+])
+def test_projection_covers_the_asked_rank_and_the_highest_one_only(rank, done, gpa, present, absent):
+    facts = GpaFacts(136, done, gpa, target_rank=rank, excluded_done=0, excluded_total=0)
+    reply = format_projection(facts, analyze(facts))
+    assert all(text in reply for text in present)
+    assert not any(text in reply for text in absent)
+
+
+def test_projection_says_when_no_rank_is_reachable():
+    facts = GpaFacts(100, 95, 1.5, excluded_done=0, excluded_total=0)
+    reply = format_projection(facts, analyze(facts))
+    assert "chưa chạm được mốc **2,00**" in reply
+    assert "TỐI ĐA" in format_report(facts, analyze(facts))
+
+
+@pytest.mark.parametrize("total,done,gpa", [(136, 95, 3.4), (120, 80, 3.0), (136, 85, 2.6), (140, 20, 3.1)])
+def test_minimum_credit_table_is_the_true_minimum(total, done, gpa):
+    result = analyze(GpaFacts(total, done, gpa, excluded_done=0, excluded_total=0))
+    for plan in result.plans:
+        if not plan.achievable or plan.guaranteed:
+            continue
+        table = [[c.strip() for c in l.strip("|").split("|")] for l in _letter_credit_options(result, plan.threshold).splitlines() if l.startswith("|")]
+        letters = [h.split()[1] for h in table[0][1:]]
+        assert table[2:]
+        for rest, *cells in table[2:]:
+            for high, cell in zip(letters, cells, strict=True):
+                left = total - done
+                ok = [
+                    n for n in range(left + 1)
+                    if LETTER_POINTS[high] > LETTER_POINTS[rest]
+                    and done * gpa + n * LETTER_POINTS[high] + (left - n) * LETTER_POINTS[rest] >= plan.threshold * total - 1e-9
+                ]
+                assert cell == (str(min(ok)) if ok else "-"), (plan.rank, rest, high)
+
+
+@pytest.mark.parametrize("question,direct", [
+    ("Đã học 110 chỉ đã tính luôn 15 chỉ điều kiện, tổng 151 chỉ tính luôn 15 chỉ đk, hiện tại đc 3,4", True),
+    ("Đã học 110 chỉ, ĐTBCTL 3,4, học cải thiện thì lên được bao nhiêu?", False),
+    ("I finished 110 credits with GPA 3.4, what rank can I get?", False),
+])
+def test_projection_without_target_is_rendered_by_code_unless_explanation_is_needed(question, direct):
+    raw = '{"total_credits": 151, "done_credits": 110, "current_gpa": 3.4, "excluded_done": 15, "excluded_total": 15}'
+    report = build_report_from_extraction(raw, question=question)
+    assert isinstance(report, GpaReply) is direct
+    text = report.text if direct else report
+    assert "| C+ | 7 | 10 | 20 |" in text
+
+
+@pytest.mark.parametrize("extra,direct", [("", True), (', "f_credits": 10', False), (', "severe_discipline": true', False)])
+def test_current_gpa_copied_as_final_gpa_does_not_hide_the_projection(extra, direct):
+    raw = (
+        '{"total_credits": 151, "done_credits": 110, "current_gpa": 3.4, "excluded_done": 15, "excluded_total": 15, '
+        '"graduation": {"gpa": 3.4, "total_credits": 151' + extra + "}}"
+    )
+    report = build_report_from_extraction(raw, question="Đã học 110 chỉ, tổng 151 chỉ, hiện tại 3,4")
+    assert isinstance(report, GpaReply) is direct
 
 
 # ---- trích số liệu từ LLM ----

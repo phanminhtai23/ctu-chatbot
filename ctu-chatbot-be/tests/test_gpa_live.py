@@ -180,7 +180,7 @@ def test_projection_calculates_letter_grade_mix_after_informal_credit_answers(ch
 
     reply = chat("gồm 15", live=False)
     assert_projection(reply, done=85, total=136, maximum="3,63", remaining=51, rank="xuất sắc", possible=True, needed="3,9333")
-    assert "| B+ | 45 | 6 |" in reply.content and "| B | 48 | 3 |" in reply.content
+    assert "| B+ | 45 |" in reply.content and "| B | 48 |" in reply.content
 
 
 def test_projection_can_continue_after_student_says_they_do_not_know(chat):

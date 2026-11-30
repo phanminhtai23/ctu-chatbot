@@ -136,8 +136,8 @@ export default function Landing() {
           </a>
         </nav>
         <div className="lp-header__tools">
-          <PrefToggles compact />
-          <a href={chatPath} className="lp-button lp-button--nav">
+          <PrefToggles compact className="glass-btn glass-btn--icon" />
+          <a href={chatPath} className="lp-button--nav glass-cta">
             {user ? t('landing.openChat') : t('nav.login')}
             <Icon name="arrow" size={16} />
           </a>
@@ -148,7 +148,7 @@ export default function Landing() {
             aria-expanded={menuOpen}
             aria-controls="landing-nav"
             onClick={() => setMenuOpen((open) => !open)}
-            className="lp-menu-button"
+            className="lp-menu-button glass-btn glass-btn--icon"
           >
             <Icon name={menuOpen ? 'close' : 'menu'} />
           </button>

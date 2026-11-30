@@ -73,6 +73,18 @@ export default function Chat() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const viewportRef = useChatViewport(scrollRef, stickRef)
+  const headerRef = useCallback((node: HTMLDivElement | null) => {
+    const main = node?.parentElement
+    if (!node || !main) return
+
+    const measure = () => main.style.setProperty('--chat-header-height', `${node.offsetHeight}px`)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   const handleScroll = () => {
     const el = scrollRef.current
@@ -545,81 +557,93 @@ export default function Chat() {
         )}
       </Sidebar>
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
-        <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2 sm:gap-3 sm:px-8">
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <MobileNavButton onClick={() => setNavOpen(true)} className="chat-glass-button rounded-xl" />
-            <div className="min-w-0 flex-1">
-            <h1 className="m-0 truncate text-lg">{activeTitle || sharedList.find((s) => s.id === conversationId)?.title || t('chat.untitled')}</h1>
-            {access !== 'owner' && (
-              <p className="m-0 mt-0.5 flex flex-wrap items-center gap-2 text-xs">
-                <span>
-                  {t('share.sharedBy')} <strong className="text-heading">{ownerName}</strong>
-                </span>
-                <span className="rounded-full bg-tint px-2 py-0.5 font-semibold text-accent">
-                  {access === 'chat' ? t('share.badge.chat') : t('share.badge.view')}
-                </span>
-              </p>
-            )}
+      <main className="chat-main flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={headerRef} className="relative z-20 flex shrink-0 flex-col">
+          <header className="chat-header flex items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-8">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+              <MobileNavButton onClick={() => setNavOpen(true)} className="glass-btn glass-btn--icon md:hidden!" />
+              <div className="min-w-0 flex-1">
+                <h1 className="m-0 truncate text-lg">{activeTitle || sharedList.find((s) => s.id === conversationId)?.title || t('chat.untitled')}</h1>
+                {access !== 'owner' && (
+                  <p className="m-0 mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+                    <span>
+                      {t('share.sharedBy')} <strong className="text-heading">{ownerName}</strong>
+                    </span>
+                    <span className="rounded-full bg-tint px-2 py-0.5 font-semibold text-accent">
+                      {access === 'chat' ? t('share.badge.chat') : t('share.badge.view')}
+                    </span>
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="flex flex-none items-center gap-1.5 sm:gap-3">
-            {/* Trên điện thoại sidebar thu gọn nên cần lối tắt để mở cuộc trò chuyện mới. */}
-            <button
-              type="button"
-              disabled={busy || creating}
-              onClick={startNewConversation}
-              aria-label={t('chat.new')}
-              title={t('chat.new')}
-              className="chat-glass-button chat-glass-gold inline-flex size-10 cursor-pointer items-center justify-center rounded-xl text-ctu-navy-dark disabled:cursor-not-allowed disabled:opacity-60 max-[359px]:hidden md:hidden"
-            >
-              <Icon name="plus" size={18} strokeWidth={2.4} />
-            </button>
-            {access === 'owner' && conversationId && messages.length > 0 && (
+            <div className="flex flex-none items-center gap-1.5 sm:gap-3">
+              {/* Trên điện thoại sidebar thu gọn nên cần lối tắt để mở cuộc trò chuyện mới. */}
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => setShareOpen(true)}
-                title={t('chat.share')}
-                aria-label={t('chat.share')}
-                className="chat-glass-button inline-flex size-10 cursor-pointer items-center justify-center gap-2 rounded-xl p-0 font-sans text-sm font-normal whitespace-nowrap text-accent disabled:cursor-not-allowed disabled:opacity-50 sm:size-auto sm:min-h-10 sm:min-w-10 sm:px-3 sm:py-1"
+                disabled={busy || creating}
+                onClick={startNewConversation}
+                aria-label={t('chat.new')}
+                title={t('chat.new')}
+                className="glass-btn glass-btn--icon glass-btn--yellow disabled:opacity-60 max-[359px]:hidden! md:hidden!"
               >
-                <Icon name="share" size={16} strokeWidth={2} />
-                <span className="hidden sm:inline">{t('chat.share')}</span>
-                {sharedFlag && <span className="size-2 rounded-full bg-ctu-gold-active" aria-hidden="true" />}
+                <Icon name="plus" size={18} strokeWidth={2.4} />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setFeedback({ open: true, type: 'general', messageId: null })}
-              aria-label={t('chat.feedback')}
-              title={t('chat.feedback')}
-              className="chat-glass-button inline-flex size-10 cursor-pointer items-center justify-center gap-2 rounded-xl p-0 font-sans text-sm font-normal whitespace-nowrap text-heading sm:size-auto sm:min-h-10 sm:min-w-10 sm:px-3 sm:py-1"
-            >
-              <Icon name="flag" size={16} strokeWidth={2} />
-              <span className="hidden sm:inline">{t('chat.feedback')}</span>
-            </button>
-            <PrefToggles compact className="chat-glass-button rounded-xl" />
-          </div>
-        </div>
+              {access === 'owner' && conversationId && messages.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={(e) => {
+                    if (e.detail > 0) e.currentTarget.blur()
+                    setShareOpen(true)
+                  }}
+                  title={t('chat.share')}
+                  aria-label={t('chat.share')}
+                  aria-haspopup="dialog"
+                  aria-describedby={sharedFlag ? 'chat-share-status' : undefined}
+                  className="glass-btn chat-header-action font-sans text-sm whitespace-nowrap disabled:opacity-50"
+                >
+                  <Icon name="share" size={16} strokeWidth={2} />
+                  <span className="hidden sm:inline">{t('chat.share')}</span>
+                  {sharedFlag && (
+                    <>
+                      <span className="dot" aria-hidden="true" />
+                      <span id="chat-share-status" className="sr-only">{t('chat.shareActive')}</span>
+                    </>
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFeedback({ open: true, type: 'general', messageId: null })}
+                aria-label={t('chat.feedback')}
+                title={t('chat.feedback')}
+                className="glass-btn chat-header-action font-sans text-sm whitespace-nowrap"
+              >
+                <Icon name="flag" size={16} strokeWidth={2} />
+                <span className="hidden sm:inline">{t('chat.feedback')}</span>
+              </button>
+              <PrefToggles compact className="glass-btn glass-btn--icon" />
+            </div>
+          </header>
 
-        {chatError && (
-          <div
-            role="alert"
-            className="mx-4 mt-3 flex items-start gap-3 rounded-xl border border-[#E7B4B6] bg-[#FDF3F3] px-4 py-3 text-sm text-[#8A1216] sm:mx-8 dark:border-[#7A2A2E] dark:bg-[#2A1416] dark:text-[#FFB4B7]"
-          >
-            <Icon name="warn" className="mt-[3px] flex-none" />
-            <span className="flex-1">{chatError}</span>
-            <button
-              type="button"
-              onClick={() => setChatError(null)}
-              aria-label={t('chat.dismiss')}
-              className="inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-inherit hover:opacity-70"
+          {chatError && (
+            <div
+              role="alert"
+              className="mx-4 mt-3 flex items-start gap-3 rounded-xl border border-[#E7B4B6] bg-[#FDF3F3] px-4 py-3 text-sm text-[#8A1216] sm:mx-8 dark:border-[#7A2A2E] dark:bg-[#2A1416] dark:text-[#FFB4B7]"
             >
-              <Icon name="close" size={18} />
-            </button>
-          </div>
-        )}
+              <Icon name="warn" className="mt-[3px] flex-none" />
+              <span className="flex-1">{chatError}</span>
+              <button
+                type="button"
+                onClick={() => setChatError(null)}
+                aria-label={t('chat.dismiss')}
+                className="inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-inherit hover:opacity-70"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+          )}
+        </div>
 
         <div
           ref={scrollRef}
@@ -627,7 +651,7 @@ export default function Chat() {
           role="log"
           aria-live="polite"
           aria-busy={busy}
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 py-6 [scrollbar-gutter:stable_both-edges] sm:p-8"
+          className="chat-history relative flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 pb-6 [scrollbar-gutter:stable_both-edges] sm:px-8 sm:pb-8"
         >
           {loadingConversation && <p role="status">{t('chat.loadingConversation')}</p>}
           {loadError && (

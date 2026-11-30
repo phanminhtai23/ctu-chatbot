@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { useFormatDate } from '../../hooks/useFormatDate'
 import { useI18n } from '../../i18n'
+import { copyText } from '../../lib/clipboard'
 import { referenceKey, referenceSources, webSources, type ChatMessage, type SourceRef } from '../../lib/conversations'
 import { fillTemplate, formatBytes, formatSeconds } from '../../lib/format'
 import Icon, { type IconName } from '../Icon'
@@ -138,34 +139,6 @@ function MessageTimeButton({ iso, align }: { iso: string; align: 'start' | 'end'
       )}
     </div>
   )
-}
-
-async function copyText(text: string) {
-  if (navigator.clipboard) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return
-    } catch {
-      // Try the copy command when the browser rejects Clipboard API access.
-    }
-  }
-
-  // The Wi-Fi preview runs on HTTP, where navigator.clipboard is unavailable.
-  const focused = document.activeElement
-  const field = document.createElement('textarea')
-  field.value = text
-  field.readOnly = true
-  field.tabIndex = -1
-  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;font-size:16px'
-  document.body.append(field)
-  try {
-    field.select()
-    field.setSelectionRange(0, field.value.length)
-    if (!document.execCommand('copy')) throw new Error('Copy unavailable')
-  } finally {
-    field.remove()
-    if (focused instanceof HTMLElement && focused !== document.body) focused.focus({ preventScroll: true })
-  }
 }
 
 function CopyMessageButton({ content }: { content: string }) {

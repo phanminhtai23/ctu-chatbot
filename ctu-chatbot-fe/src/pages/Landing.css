@@ -154,8 +154,6 @@
 .lp-header__tools > button {
   width: 44px;
   height: 44px;
-  border-color: var(--lp-edge);
-  border-radius: 12px;
 }
 .lp-button {
   display: inline-flex;
@@ -189,7 +187,6 @@
   min-height: 44px;
   padding: 10px 16px;
   gap: 14px;
-  border-radius: 12px;
   font-size: 13px;
 }
 .lp-button--gold {
@@ -211,15 +208,11 @@
 .lp-button--outline:hover {
   background: var(--tint);
 }
-.lp-menu-button {
+.lp-header__tools > .lp-menu-button {
   display: none;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--lp-edge);
-  background: transparent;
-  color: var(--lp-ink);
-  cursor: pointer;
 }
 .lp-eyebrow {
   display: flex;
@@ -1090,7 +1083,7 @@
   .lp-nav > a:hover {
     background: var(--tint);
   }
-  .lp-menu-button {
+  .lp-header__tools > .lp-menu-button {
     display: inline-flex;
   }
   .lp-hero__grid {
@@ -1160,11 +1153,6 @@
   }
   .lp-header__tools .lp-button--nav {
     display: none;
-  }
-  .lp-header__tools > button {
-    width: 44px;
-    height: 44px;
-    border-radius: 11px;
   }
   .lp-hero {
     margin-top: 16px;

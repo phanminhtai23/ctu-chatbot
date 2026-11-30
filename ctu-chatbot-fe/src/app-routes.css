@@ -12,20 +12,56 @@
   --chat-composer-overlap: 2.5rem;
 }
 
+.chat-history {
+  --chat-history-gutter: 1.5rem;
+  /* The header keeps its natural height, and the history extends beneath it. */
+  margin-top: calc(-1 * var(--chat-header-height, 0px));
+  padding-top: calc(var(--chat-header-height, 0px) + var(--chat-history-gutter));
+  scroll-padding-top: calc(var(--chat-header-height, 0px) + 0.5rem);
+  mask-image: linear-gradient(to bottom,
+    transparent,
+    rgb(0 0 0 / 0.36) var(--chat-header-height, 0px),
+    #000 calc(var(--chat-header-height, 0px) + 0.5rem));
+}
+
 @media (width < 40rem) {
-  .profile-dialog {
-    --profile-viewport-height: var(--chat-visible-height, 100dvh);
-    --profile-sheet-height: min(49rem, calc(var(--profile-viewport-height) - 0.75rem));
+  .glass-btn.chat-header-action {
+    width: 40px;
+    padding: 0;
+  }
+}
+
+@media (width >= 40rem) {
+  .chat-history { --chat-history-gutter: 2rem; }
+}
+
+@media (width < 40rem) {
+  :is(.profile-dialog, .share-dialog) {
     position: fixed;
     inset: auto 0;
-    top: calc(var(--chat-visible-top, 0px) + var(--profile-viewport-height) - var(--profile-sheet-height));
     width: 100%;
     max-width: none;
-    height: var(--profile-sheet-height);
-    max-height: none;
     margin: 0;
     border-width: 1px 0 0;
     border-radius: 1.5rem 1.5rem 0 0;
+  }
+
+  .profile-dialog {
+    --profile-viewport-height: var(--chat-visible-height, 100dvh);
+    --profile-sheet-height: min(49rem, calc(var(--profile-viewport-height) - 0.75rem));
+    top: calc(var(--chat-visible-top, 0px) + var(--profile-viewport-height) - var(--profile-sheet-height));
+    height: var(--profile-sheet-height);
+    max-height: none;
+  }
+
+  .share-dialog {
+    --share-viewport-height: var(--chat-visible-height, 100dvh);
+    bottom: max(0px, calc(100dvh - var(--chat-visible-top, 0px) - var(--share-viewport-height)));
+    max-height: calc(var(--share-viewport-height) - 0.75rem);
+  }
+
+  .share-dialog-content {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
 
   .profile-safe-bottom {

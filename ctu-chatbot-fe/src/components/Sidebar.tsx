@@ -122,6 +122,7 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
       <aside
         // Đóng trên điện thoại thì nằm ngoài màn hình và không cho Tab vào (inert).
         inert={isMobile && !mobileOpen}
+        data-collapsed={collapsed ? '' : undefined}
         className={`sidebar-drawer fixed bottom-0 left-0 top-0 z-40 box-border flex h-dvh w-[min(calc(100vw-2rem),352px)] flex-none flex-col bg-ctu-navy-dark text-white transition-transform duration-200 md:sticky md:bottom-auto md:left-auto md:z-auto md:translate-x-0 md:transition-[width] ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         } ${collapsed ? 'md:w-[72px]' : 'md:w-[clamp(320px,25vw,344px)]'}`}

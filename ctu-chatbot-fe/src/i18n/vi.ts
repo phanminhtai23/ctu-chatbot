@@ -64,6 +64,7 @@ const vi = {
   'chat.placeholder': 'Nhập câu hỏi…',
   'chat.questionLabel': 'Câu hỏi của bạn',
   'chat.send': 'Gửi',
+  'chat.scrollToLatest': 'Xuống tin nhắn mới nhất',
   'chat.disclaimer': 'Chatbot có thể trả lời không chính xác. Hãy đối chiếu với văn bản quy định gốc khi cần.',
 
   'admin.title': 'Quản trị viên',

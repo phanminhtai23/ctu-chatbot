@@ -52,3 +52,4 @@ Gợi ý bảng `feedback`: `id, user_id, type, category, message, conversation_
 - "Chưa đọc" = phản hồi còn trạng thái `new`. Admin bấm mở một phản hồi `new` thì tự chuyển thành `reviewed` ("Đã xem") và huy hiệu giảm.
 - Phản hồi loại `answer_issue` lưu kèm bản chụp `question`/`answer` (cột mới, migration `a1c7e4d9b3f6`) lấy từ checkpoint lúc gửi, nên admin vẫn xem được dù người dùng xoá cuộc trò chuyện. Phản hồi cũ chưa có bản chụp thì tra trực tiếp từ lịch sử nếu còn.
 - Trang phản hồi hiện 2 ô: tổng số phản hồi và số chưa giải quyết (`status != resolved`).
+- 2026-11-30: hộp thoại chuyển sang giao diện kính (`.glass-dialog` trong `app-routes.css`, đổi token màu trên dialog, có bản tối); không đổi logic.

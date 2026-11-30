@@ -118,9 +118,8 @@ export default function ConversationList({
         return (
           <li
             key={c.id}
-            className={`group flex items-center rounded-lg hover:bg-white/10 focus-within:bg-white/10 ${
-              active ? 'bg-white/15' : ''
-            }`}
+            data-active={active ? '' : undefined}
+            className="chat-nav-item group flex items-center focus-within:bg-white/10"
           >
             <Link
               to={`/chat/${c.id}`}

@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import ConversationList from '../components/chat/ConversationList'
 import MessageBubble, { type UiMessage } from '../components/chat/MessageBubble'
 import ReferencePanel from '../components/chat/ReferencePanel'
+import ScrollToLatest from '../components/chat/ScrollToLatest'
 import Avatar from '../components/Avatar'
 import ChatErrorDialog from '../components/ChatErrorDialog'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -73,18 +74,6 @@ export default function Chat() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const viewportRef = useChatViewport(scrollRef, stickRef)
-  const headerRef = useCallback((node: HTMLDivElement | null) => {
-    const main = node?.parentElement
-    if (!node || !main) return
-
-    const measure = () => main.style.setProperty('--chat-header-height', `${node.offsetHeight}px`)
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
 
   const handleScroll = () => {
     const el = scrollRef.current
@@ -419,7 +408,10 @@ export default function Chat() {
   const isEmpty = !conversationId || (messages.length === 0 && !loadingConversation && !loadError)
 
   return (
-    <div ref={viewportRef} className="chat-viewport flex flex-col overflow-hidden bg-surface md:flex-row">
+    <div ref={viewportRef} className="chat-viewport chat-stage flex flex-col overflow-hidden md:flex-row">
+      <span aria-hidden="true" className="chat-blob chat-blob-1" />
+      <span aria-hidden="true" className="chat-blob chat-blob-2" />
+      <span aria-hidden="true" className="chat-blob chat-blob-3" />
       <FeedbackModal
         open={feedback.open}
         type={feedback.type}
@@ -476,7 +468,7 @@ export default function Chat() {
                   setProfileOpen(true)
                 }}
                 title={fillTemplate(t('files.usage.hint'), { quota: formatBytes(usage.quota) })}
-                className={`mb-2 block w-full cursor-pointer rounded-lg border-0 bg-transparent px-2 py-1.5 text-left font-sans text-white hover:bg-white/10 ${labelClass(collapsed)}`}
+                className={`chat-usage-card mb-3 block w-full cursor-pointer text-left font-sans text-white hover:bg-white/10 ${labelClass(collapsed)}`}
               >
                 <UsageBar used={usage.used} quota={usage.quota} variant="sidebar" />
               </button>
@@ -495,8 +487,8 @@ export default function Chat() {
               }}
               aria-label={t('chat.profile')}
               title={t('chat.profile')}
-              className={`chat-glass-button chat-glass-on-navy size-11 cursor-pointer items-center justify-center rounded-xl text-white ${
-                collapsed ? 'inline-flex md:hidden' : 'inline-flex'
+              className={`glass-btn glass-btn--icon ${
+                collapsed ? 'md:hidden!' : ''
               }`}
             >
               <Icon name="settings" />
@@ -511,7 +503,7 @@ export default function Chat() {
           onClick={startNewConversation}
           aria-label={t('chat.new')}
           title={t('chat.new')}
-          className="chat-glass-button chat-glass-gold flex min-h-11 cursor-pointer items-center justify-center gap-2.5 rounded-xl px-4 py-3 font-sans text-[15px] font-semibold text-ctu-navy-dark disabled:cursor-not-allowed disabled:opacity-60"
+          className="glass-btn chat-gold font-sans disabled:opacity-60"
         >
           <Icon name="plus" size={18} strokeWidth={2.4} />
           <span className={labelClass(collapsed)}>{t('chat.new')}</span>
@@ -558,7 +550,7 @@ export default function Chat() {
       </Sidebar>
 
       <main className="chat-main flex min-h-0 min-w-0 flex-1 flex-col">
-        <div ref={headerRef} className="relative z-20 flex shrink-0 flex-col">
+        <div className="relative z-20 flex shrink-0 flex-col">
           <header className="chat-header flex items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-8">
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               <MobileNavButton onClick={() => setNavOpen(true)} className="glass-btn glass-btn--icon md:hidden!" />
@@ -692,7 +684,7 @@ export default function Chat() {
           )}
 
           {messages.length > 0 && (
-            <div className="flex w-full max-w-[860px] flex-col gap-6">
+            <div className="flex w-full max-w-[860px] flex-col gap-[26px]">
               {messages.map((m) => (
                 <MessageBubble
                   key={m.id}
@@ -707,6 +699,7 @@ export default function Chat() {
         </div>
 
         <Composer
+          floating={<ScrollToLatest scrollRef={scrollRef} stickRef={stickRef} busy={busy} />}
           value={draft}
           onChange={setDraft}
           onSend={() => send(draft)}

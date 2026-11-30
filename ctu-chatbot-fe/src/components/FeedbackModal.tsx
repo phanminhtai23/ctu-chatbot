@@ -82,9 +82,9 @@ export default function FeedbackModal({ open, type, conversationId, messageId, o
         // Bấm vào lớp nền (chính thẻ dialog) thì đóng.
         if (e.target === dialogRef.current) onClose()
       }}
-      className="m-auto w-[calc(100%-32px)] max-w-[520px] rounded-2xl border border-line bg-surface p-0 text-muted shadow-[0_24px_60px_rgba(0,0,0,.35)] backdrop:bg-black/50"
+      className="glass-dialog m-auto w-[calc(100%-32px)] max-w-[520px] p-0 text-muted"
     >
-      <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+      <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-3">
         <h2 id={titleId} className="m-0 text-lg">
           {t(type === 'answer_issue' ? 'feedback.titleAnswer' : 'feedback.titleGeneral')}
         </h2>
@@ -92,7 +92,7 @@ export default function FeedbackModal({ open, type, conversationId, messageId, o
           type="button"
           onClick={onClose}
           aria-label={t('feedback.close')}
-          className="-mr-2 -mt-1 inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted hover:bg-tint"
+          className="-mr-2 inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted hover:bg-tint"
         >
           <Icon name="close" />
         </button>

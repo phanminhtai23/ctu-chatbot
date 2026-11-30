@@ -397,7 +397,7 @@ export default function ProfileDialog({ open, onClose, scrollToFiles = false }: 
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose() // bấm ra ngoài thì đóng
       }}
-      className="profile-dialog m-auto h-[min(92dvh,860px)] max-h-[92dvh] w-[calc(100%-24px)] max-w-[1280px] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-muted shadow-[0_24px_60px_rgba(0,0,0,.35)] backdrop:bg-black/50"
+      className="glass-dialog profile-dialog m-auto h-[min(92dvh,860px)] max-h-[92dvh] w-[calc(100%-24px)] max-w-[1280px] overflow-hidden p-0 text-muted"
     >
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2 sm:px-6 sm:py-4 lg:px-8">

@@ -46,7 +46,7 @@
 }
 .glass-btn--icon { width: 40px; padding: 0; }
 
-/* l?p b?ng k?nh n?a tr?n */
+/* Lớp bóng kính nửa trên */
 .glass-btn::before {
   content: "";
   position: absolute;
@@ -56,7 +56,7 @@
   pointer-events: none;
   z-index: -1;
 }
-/* v?t s?ng qu?t ngang khi hover */
+/* Vệt sáng quét ngang khi hover */
 .glass-btn::after {
   content: "";
   position: absolute;
@@ -78,38 +78,11 @@
 .glass-btn:hover::after { left: 130%; }
 .glass-btn:active { transform: scale(.96); }
 
-/* ch?m cam (Chia s?) */
+/* Chấm cam (Chia sẻ) */
 .glass-btn .dot {
   position: absolute; top: 6px; right: 6px;
   width: 7px; height: 7px; border-radius: 50%;
   background: #f59e0b; box-shadow: 0 0 8px rgba(245,158,11,.9);
-}
-
-/* ===== Header trong su?t ?? k?nh c? c?i m? blur ===== */
-.chat-header {
-  position: sticky; top: 0; z-index: 10;
-  background: rgba(255, 255, 255, .6);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  backdrop-filter: blur(14px) saturate(160%);
-  border-bottom: 1px solid rgba(37, 99, 235, .08);
-}
-.dark .chat-header, [data-theme="dark"] .chat-header {
-  background: rgba(10, 16, 34, .55);
-  border-bottom-color: rgba(255, 255, 255, .06);
-}
-
-/* ===== N?n v?ng chat c? ?nh m?u nh? ===== */
-.chat-main {
-  background:
-    radial-gradient(700px 320px at 90% -5%, rgba(59,130,246,.12), transparent 70%),
-    radial-gradient(500px 300px at 5% 105%, rgba(250,204,21,.08), transparent 70%),
-    #f8faff;
-}
-.dark .chat-main, [data-theme="dark"] .chat-main {
-  background:
-    radial-gradient(700px 320px at 90% -5%, rgba(59,130,246,.18), transparent 70%),
-    radial-gradient(500px 300px at 5% 105%, rgba(139,92,246,.10), transparent 70%),
-    #0b1022;
 }
 
 .glass-btn--yellow {

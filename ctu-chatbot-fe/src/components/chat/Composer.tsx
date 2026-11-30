@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
+import useLiquidGlass from '../../hooks/useLiquidGlass'
 import { useI18n } from '../../i18n'
 import type { UserFile } from '../../lib/files'
 import { fillTemplate, formatBytes } from '../../lib/format'
@@ -34,6 +35,8 @@ type Props = {
   onAddFiles?: (files: File[]) => void
   onRemoveAttachment?: (key: string) => void
   maxUploadBytes?: number
+  /** Nút nổi phía trên ô nhập (xuống tin mới nhất) */
+  floating?: ReactNode
 }
 
 const MAX_LENGTH = 4000
@@ -49,6 +52,7 @@ export default function Composer({
   onAddFiles,
   onRemoveAttachment,
   maxUploadBytes = 5 * 1024 * 1024,
+  floating,
 }: Props) {
   const { t } = useI18n()
   const layout = useRef<HTMLDivElement>(null)
@@ -59,6 +63,9 @@ export default function Composer({
   const attachButton = useRef<HTMLButtonElement>(null)
   const sendGroup = useRef<HTMLDivElement>(null)
   const attachMenuId = useId()
+  const lens = useRef<HTMLSpanElement>(null)
+  const lensId = `lens${useId().replace(/[^\w-]/g, '')}`
+  useLiquidGlass(lens, lensId, !disabledReason)
   const [attachOpen, setAttachOpen] = useState(false)
   const hasAttachments = !!onAddFiles
   const canAttach = hasAttachments && !busy && attachments.length < MAX_ATTACHMENTS
@@ -166,7 +173,8 @@ export default function Composer({
 
   if (disabledReason) {
     return (
-      <div className="flex justify-center px-4 pb-6 pt-2 sm:px-8">
+      <div className="relative z-10 flex justify-center px-4 pb-6 pt-2 sm:px-8">
+        {floating}
         <p role="status" className="m-0 w-full max-w-[860px] rounded-2xl border border-line bg-tint px-5 py-3.5 text-center text-sm text-heading">
           {disabledReason}
         </p>
@@ -176,8 +184,9 @@ export default function Composer({
 
   return (
     <div className="chat-composer-dock relative z-10 flex min-w-0 shrink-0 flex-col items-center gap-2 px-3 pt-2 pb-3 sm:px-8">
+      {floating}
       <div
-        className="chat-composer-glass relative box-border flex w-full max-w-[860px] min-w-0 flex-col gap-1 p-2 sm:gap-1.5 sm:p-2.5"
+        className="chat-composer-glass relative box-border flex w-full max-w-[860px] min-w-0 flex-col gap-1 p-2.5 sm:gap-1.5"
         onMouseDown={(e) => {
           // Keep the toolbar in place between pressing a button and its click on touch devices.
           if (layout.current?.hasAttribute('data-editing') && e.target instanceof Element && e.target.closest('button')) {
@@ -185,6 +194,7 @@ export default function Composer({
           }
         }}
       >
+        <span ref={lens} aria-hidden="true" className="chat-composer-lens" />
         {attachments.length > 0 && (
           <ul className="m-0 flex max-h-24 list-none flex-wrap gap-2 overflow-y-auto p-0" aria-label={t('chat.attach')}>
             {attachments.map((a) => (
@@ -246,7 +256,7 @@ export default function Composer({
                 aria-expanded={showAttachMenu}
                 aria-controls={showAttachMenu ? attachMenuId : undefined}
                 title={fillTemplate(t('chat.attachHint'), { max: formatBytes(maxUploadBytes), count: MAX_ATTACHMENTS })}
-                className="chat-glass-button inline-flex size-11 cursor-pointer items-center justify-center rounded-full text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                className="glass-btn chat-composer-btn disabled:opacity-50"
               >
                 <Icon name={showAttachMenu ? 'close' : 'plus'} size={22} />
               </button>
@@ -292,7 +302,7 @@ export default function Composer({
                 }}
                 aria-label={t('chat.stop')}
                 title={t('chat.stop')}
-                className="chat-glass-button inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-full text-heading"
+                className="glass-btn chat-composer-btn chat-send-glass"
               >
                 <Icon name="stop" size={18} fill="currentColor" />
               </button>
@@ -302,7 +312,7 @@ export default function Composer({
                 onClick={send}
                 disabled={!canSend}
                 aria-label={t('chat.send')}
-                className="chat-glass-button chat-glass-primary inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-full text-white disabled:cursor-not-allowed disabled:opacity-50"
+                className="glass-btn chat-composer-btn chat-send-glass"
               >
                 <Icon name="arrow" size={18} strokeWidth={2} />
               </button>

@@ -219,7 +219,7 @@ export default function MessageBubble({ message, onReport, onOpenReference, acti
           </ul>
         )}
         {message.content && (
-          <div className="whitespace-pre-wrap break-words rounded-[1.25rem] rounded-br-xl bg-bubble-user px-[18px] py-3 text-[15px] font-normal text-heading">
+          <div className="chat-user-bubble whitespace-pre-wrap break-words px-5 py-2.5 text-[15px] font-normal">
             {message.content}
           </div>
         )}
@@ -241,7 +241,7 @@ export default function MessageBubble({ message, onReport, onOpenReference, acti
   return (
     <div className="chat-message relative flex w-full min-w-0 flex-col items-start">
       <div className="w-full min-w-0">
-        <div className="break-words text-[15px] leading-[1.6] text-heading">
+        <div className="break-words text-[15px] leading-[1.7] text-heading">
           <div className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
             {message.content ? (
               <Markdown

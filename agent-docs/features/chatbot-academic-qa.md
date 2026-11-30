@@ -25,6 +25,16 @@ Chatbot chính: user hỏi về quy chế công tác học vụ (tính điểm, 
 - Ví dụ trong ảnh dùng câu hỏi tự nhiên của sinh viên: “Mình mới vào năm nhất, học kỳ đầu có phải tự đăng ký môn không?”. Không yêu cầu người hỏi biết số Điều hay chỉ định độ dài; đã gọi chat thật và bot tự dẫn Điều 13, 14, rồi chụp lại UI.
 - Kiểm tra: build và lint đạt; Playwright đo 320/390/680/768/900/1024/1440px ở hai theme không tràn ngang. Đã thử menu mobile (Esc, bấm ngoài, chọn link), FAQ, giảm chuyển động, CTA khách → login/người đã đăng nhập → chat, catalog lỗi → tải lại/rỗng và suggestions lỗi. Ảnh preview: `artifacts/landing-glass-desktop.webp`, `artifacts/landing-glass-mobile.webp`.
 
+### 2026-11-30: giao diện chat kính
+
+- Theo canvas "Glass buttons – light/dark + hover" của user (artboard `Chat`/`ChatDark`): nền `.chat-stage` có 3 quầng màu mờ: cyan góc trên trái, navy góc trên phải, vàng góc dưới phải; sidebar kính navy và khung chat kính trong, cùng bo 24px (dưới 768px tràn viền); nút vàng gradient, mục đang chọn màu vàng, thời gian chờ không nền, nút dưới tin nhắn hover nền xám, ô nhập có viền sáng khi focus. Có bản tối.
+- Header trong suốt, có đường kẻ trắng; tin nhắn cuộn bên dưới đường kẻ, không còn trôi sau header (đã bỏ `--chat-header-height`).
+- Sidebar, khung chat, panel Điều và hộp thoại dùng chung một kiểu thanh cuộn (`--scroll-thumb`).
+- Ô nhập và bong bóng theo artboard `LiquidChat`: `hooks/useLiquidGlass.ts` dựng bộ lọc SVG uốn nền ở mép (chỉ Chromium, trình duyệt khác chỉ nhòe) và đặt `--chat-composer-overlap` để chữ lướt hết ra sau ô nhập. Không đặt `backdrop-filter` lên `.chat-main` hay `.chat-composer-glass`.
+- Landing: nền quầng màu, thẻ/header kính trong hơn, chữ nhỏ tăng 1–3px (nhỏ nhất 11px). Ảnh ví dụ chụp lại bằng giao diện kính, dùng lại nguyên văn câu trả lời thật (xem `public/landing/ASSETS.md`).
+- Nút "Xuống tin nhắn mới nhất" (`ScrollToLatest.tsx`) hiện khi cuộn lên quá 160px, có ở trang chat, chế độ chỉ xem và trang chia sẻ; đang trả lời thì nhảy thẳng xuống và tự cuộn theo tiếp.
+- Token khai báo ở `.chat-viewport` trong `app-routes.css` nên không đổi màu landing và admin. Trang chia sẻ dùng chung ô nhập/bong bóng, chưa có nền quầng màu.
+
 ### 2026-11-21: hiệu ứng chờ trả lời
 
 - Theo lựa chọn mới của user, FE dùng lại ba chấm xám 8px nảy liên tục với chu kỳ 1,05 giây, lệch pha đều 1/3 vòng. Chuyển động bằng `transform`/`opacity`, `ease-in-out`, cao 6px; không có đoạn giữ cả ba chấm đứng yên (bản trước đo được khoảng 267ms). Bỏ ngôi sao, quầng sáng và chữ chuyển sắc; nhãn “Đang suy nghĩ…” chỉ dành cho trình đọc màn hình. Hỗ trợ theme sáng/tối.

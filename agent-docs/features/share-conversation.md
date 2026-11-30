@@ -26,3 +26,4 @@ User chia sẻ 1 conversation (đoạn chat với bot) cho bạn bè.
 - **API:** chủ: `GET/POST/PATCH/DELETE /conversations/{id}/shares[/people/{share_id}]`, `PUT/DELETE /conversations/{id}/shares/link`; người nhận: `GET /shares/with-me`, `GET /conversations/{id}` (có `access`, `owner_name`, `shared`), gửi tin như bình thường; liên kết: `GET /shared-links/{token}` (đăng nhập hay không đều được), `POST /shared-links/{token}/messages/stream`.
 - **Code:** BE `app/services/sharing.py`, `app/api/v1/shares.py`, `app/models/conversation_share.py`, migration `d4e9b2a7c611`; FE `components/ShareDialog.tsx`, `pages/SharedView.tsx`, `lib/shares.ts`. Test: `tests/test_sharing.py` (21 test).
 - Chưa làm: hết hạn liên kết theo thời gian; thông báo cho người được mời (hiện chỉ thấy khi đăng nhập).
+- 2026-11-30: hộp thoại chuyển sang giao diện kính (`.glass-dialog` trong `app-routes.css`, đổi token màu trên dialog, có bản tối); không đổi logic.

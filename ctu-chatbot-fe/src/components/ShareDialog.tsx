@@ -470,7 +470,7 @@ export default function ShareDialog({ open, conversationId, onClose }: Props) {
       aria-labelledby="share-dialog-title"
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="share-dialog m-auto max-h-[92dvh] w-[calc(100%-32px)] max-w-[580px] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-muted shadow-[0_24px_60px_rgba(0,0,0,.35)] backdrop:bg-black/50"
+      className="glass-dialog share-dialog m-auto max-h-[92dvh] w-[calc(100%-32px)] max-w-[580px] overflow-hidden p-0 text-muted"
     >
       <div className="flex max-h-[inherit] min-h-0 flex-col">
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2 sm:gap-3 sm:px-6 sm:py-3">

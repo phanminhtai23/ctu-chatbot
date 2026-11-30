@@ -14,14 +14,7 @@
 
 .chat-history {
   --chat-history-gutter: 1.5rem;
-  /* The header keeps its natural height, and the history extends beneath it. */
-  margin-top: calc(-1 * var(--chat-header-height, 0px));
-  padding-top: calc(var(--chat-header-height, 0px) + var(--chat-history-gutter));
-  scroll-padding-top: calc(var(--chat-header-height, 0px) + 0.5rem);
-  mask-image: linear-gradient(to bottom,
-    transparent,
-    rgb(0 0 0 / 0.36) var(--chat-header-height, 0px),
-    #000 calc(var(--chat-header-height, 0px) + 0.5rem));
+  padding-top: var(--chat-history-gutter);
 }
 
 @media (width < 40rem) {
@@ -72,6 +65,12 @@
 @supports selector(:has(+ *)) {
   .chat-composer-dock { margin-top: calc(-1 * var(--chat-composer-overlap)); }
 
+  /* Keep text from showing outside the rounded bottom corners of the composer. */
+  .chat-viewport [role="log"]:has(+ .chat-composer-dock) {
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 34px), transparent calc(100% - 6px));
+    mask-image: linear-gradient(#000 calc(100% - 34px), transparent calc(100% - 6px));
+  }
+
   /* Let messages scroll behind the glass, with extra space to clear it at the end. */
   .chat-viewport [role="log"]:has(+ .chat-composer-dock)::after {
     content: "";
@@ -79,23 +78,285 @@
   }
 }
 
+/* ===== Kính trang chat. Thông số theo canvas "Glass buttons – light/dark + hover". ===== */
+.chat-viewport {
+  --heading: #132c33;
+  --muted: #4d6170;
+  --stage-bg: #eef4fc;
+  --glass: rgb(255 255 255 / 0.55);
+  --glass2: rgb(255 255 255 / 0.8);
+  --bd: rgb(255 255 255 / 0.9);
+  --bd2: rgb(7 127 228 / 0.3);
+  --hi: #fff;
+  --sh: 0 10px 30px -14px rgb(13 71 161 / 0.32);
+  --shh: 0 14px 30px -10px rgb(7 127 228 / 0.4);
+  --ubg: linear-gradient(180deg, rgb(255 255 255 / 0.9), rgb(222 236 253 / 0.8));
+  --utxt: #12305f;
+  --ubd: rgb(7 127 228 / 0.2);
+  --pbg: linear-gradient(180deg, rgb(34 184 240 / 0.2), rgb(7 127 228 / 0.12));
+  --pbgh: linear-gradient(180deg, rgb(34 184 240 / 0.32), rgb(7 127 228 / 0.2));
+  --ptxt: #0d47a1;
+  --hover: rgb(255 255 255 / 0.85);
+  --active: rgb(7 127 228 / 0.1);
+  --blob-1: #22b8f0;
+  --lq-tint: rgb(255 255 255 / 0.3);
+  --lq-saturate: 160%;
+  --lq-core: rgb(255 255 255 / 0.42);
+  --lq-edge: rgb(13 71 161 / 0.16);
+  --lq-drop: 0 18px 40px -16px rgb(13 71 161 / 0.38), 0 2px 8px rgb(13 71 161 / 0.08);
+  --lq-rim: inset 1.5px 1.5px 1px -0.5px rgb(255 255 255 / 0.95), inset -1.5px -1.5px 1px -0.5px rgb(255 255 255 / 0.95), inset 0 0 14px 1px rgb(255 255 255 / 0.55);
+  --lq-bubble: linear-gradient(180deg, rgb(13 71 161 / 0.07), rgb(13 71 161 / 0.1));
+  --lq-bubble-line: rgb(13 71 161 / 0.05);
+  --lq-bubble-top: rgb(255 255 255 / 0.75);
+  --lq-bubble-drop: 0 0 transparent;
+  --blob-2: #fbc500;
+  --blob-3: #0d47a1;
+  --gb-text: var(--heading);
+  --gb-bg: linear-gradient(180deg, var(--glass2), var(--glass));
+  --gb-bg-hover: var(--hover);
+  --gb-border: var(--bd);
+  --gb-border-hover: var(--bd2);
+  --gb-hi: var(--hi);
+  --gb-shadow: var(--sh);
+  --gb-shadow-hover: var(--shh);
+  --gb-sheen: rgb(255 255 255 / 0.75);
+}
+
+.dark .chat-viewport {
+  --heading: #e8f0fb;
+  --muted: #9fb3cf;
+  --stage-bg: #06122b;
+  --glass: rgb(255 255 255 / 0.045);
+  --glass2: rgb(255 255 255 / 0.1);
+  --bd: rgb(255 255 255 / 0.1);
+  --bd2: rgb(34 184 240 / 0.4);
+  --hi: rgb(255 255 255 / 0.14);
+  --sh: 0 14px 36px -14px rgb(0 0 0 / 0.8);
+  --shh: 0 14px 34px -10px rgb(34 184 240 / 0.4);
+  --ubg: linear-gradient(180deg, rgb(34 184 240 / 0.16), rgb(34 184 240 / 0.06));
+  --utxt: #e8f0fb;
+  --ubd: rgb(34 184 240 / 0.28);
+  --pbg: linear-gradient(180deg, rgb(34 184 240 / 0.22), rgb(34 184 240 / 0.1));
+  --pbgh: linear-gradient(180deg, rgb(34 184 240 / 0.34), rgb(34 184 240 / 0.16));
+  --ptxt: #7fd6f7;
+  --hover: rgb(255 255 255 / 0.08);
+  --active: rgb(34 184 240 / 0.13);
+  --blob-1: #0d47a1;
+  --lq-tint: rgb(255 255 255 / 0.09);
+  --lq-saturate: 70%;
+  --lq-core: rgb(255 255 255 / 0.04);
+  --lq-edge: rgb(160 205 255 / 0.2);
+  --lq-drop: 0 20px 44px -16px rgb(0 0 0 / 0.85);
+  --lq-rim: inset 1.5px 1.5px 1px -0.5px rgb(255 255 255 / 0.5), inset -1.5px -1.5px 1px -0.5px rgb(255 255 255 / 0.5), inset 0 0 14px 1px rgb(255 255 255 / 0.12);
+  --lq-bubble: linear-gradient(180deg, rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.09));
+  --lq-bubble-line: rgb(255 255 255 / 0.1);
+  --lq-bubble-top: rgb(255 255 255 / 0.22);
+  --lq-bubble-drop: 0 8px 20px -12px rgb(0 0 0 / 0.6);
+  --blob-2: #6b5200;
+  --blob-3: #0b6e99;
+  --gb-sheen: rgb(255 255 255 / 0.13);
+}
+
+/* clip (không phải hidden): quầng màu tràn ra ngoài, hidden vẫn để scrollIntoView của panel Điều cuộn lệch cả trang. */
+.chat-viewport.chat-stage { isolation: isolate; overflow: clip; background: var(--stage-bg); }
+@media not all and (pointer: coarse) { .chat-stage { position: relative; } }
+
+.chat-blob { position: absolute; z-index: -1; border-radius: 50%; filter: blur(90px); pointer-events: none; }
+.chat-blob-1 { width: 520px; height: 520px; left: -140px; top: -160px; background: var(--blob-1); opacity: 0.55; }
+.chat-blob-2 { width: 220px; height: 220px; right: -80px; bottom: -90px; background: var(--blob-2); opacity: 0.6; }
+.chat-blob-3 { width: 420px; height: 420px; right: -80px; top: -120px; background: var(--blob-3); opacity: 0.45; }
+
+.chat-main {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+/* Kính nằm ở lớp riêng: đặt backdrop-filter thẳng lên .chat-main thì ô nhập bên trong không làm mờ được tin nhắn. */
+.chat-main::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  pointer-events: none;
+}
+
+.chat-header {
+  min-height: 68px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--bd);
+}
+.chat-header h1 { font-size: 19px; }
+
+.chat-stage .sidebar-drawer {
+  --gb-text: #fff;
+  --gb-bg: rgb(255 255 255 / 0.08);
+  --gb-bg-hover: rgb(255 255 255 / 0.16);
+  --gb-border: rgb(255 255 255 / 0.18);
+  --gb-border-hover: rgb(255 242 1 / 0.45);
+  --gb-hi: rgb(255 255 255 / 0.18);
+  --gb-shadow: 0 0 transparent;
+  --gb-shadow-hover: 0 8px 20px -8px rgb(251 197 0 / 0.4);
+  --gb-sheen: rgb(255 255 255 / 0.13);
+}
+
+.chat-stage :is(.sidebar-drawer, .chat-header, .chat-composer-glass) .glass-btn { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+.chat-stage .glass-btn.chat-gold {
+  --gb-text: #0e346f;
+  --gb-bg: linear-gradient(180deg, #ffd84d, #fbc500);
+  --gb-bg-hover: linear-gradient(180deg, #fff201, #fbc500);
+  --gb-border: rgb(255 242 160 / 0.95);
+  --gb-border-hover: #fff6a0;
+  --gb-hi: #fff;
+  --gb-shadow: 0 10px 30px -14px rgb(0 0 0 / 0.4);
+  --gb-shadow-hover: 0 14px 30px -10px rgb(251 197 0 / 0.7);
+  --gb-sheen: rgb(255 255 255 / 0.5);
+  flex: none;
+  height: 50px;
+  border-radius: 16px;
+  font-size: 15px;
+}
+
+.dark .chat-stage .glass-btn.chat-gold {
+  --gb-text: #ffe066;
+  --gb-bg: linear-gradient(180deg, rgb(251 197 0 / 0.3), rgb(251 197 0 / 0.14));
+  --gb-bg-hover: linear-gradient(180deg, rgb(251 197 0 / 0.42), rgb(251 197 0 / 0.2));
+  --gb-border: rgb(251 197 0 / 0.5);
+  --gb-border-hover: rgb(255 242 1 / 0.7);
+  --gb-hi: rgb(255 255 255 / 0.22);
+  --gb-shadow-hover: 0 14px 32px -10px rgb(251 197 0 / 0.5);
+  --gb-sheen: rgb(255 255 255 / 0.13);
+}
+
+.chat-nav-item { border: 1px solid transparent; border-radius: 12px; transition: background 0.2s, border-color 0.2s; }
+.chat-nav-item:hover { border-color: rgb(255 255 255 / 0.16); background: rgb(255 255 255 / 0.1); }
+.chat-nav-item:hover > a { color: #fff201; }
+.chat-nav-item[data-active] { border-color: rgb(251 197 0 / 0.4); background: rgb(251 197 0 / 0.12); }
+.chat-nav-item[data-active] > a { color: #fbc500; font-weight: 600; }
+
+.chat-usage-card {
+  padding: 12px 14px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.07);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
+}
+.chat-usage-card .bg-ctu-cyan { background: linear-gradient(90deg, #22b8f0, #fbc500); }
+
+@media (width >= 48rem) {
+  .chat-stage { gap: 14px; padding: 14px; box-sizing: border-box; }
+  .chat-stage > :is(.sidebar-drawer, .chat-main, .reference-panel) { border-radius: 24px; overflow: hidden; }
+  .chat-header { padding: 0 20px 0 28px; }
+  .chat-header > :last-child { gap: 10px; }
+  .chat-main { border: 1px solid var(--bd); box-shadow: inset 0 1px 0 var(--hi), var(--sh); }
+
+  .chat-stage > .sidebar-drawer {
+    position: relative;
+    height: auto;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    background: rgb(13 71 161 / 0.8);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), var(--sh);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+    backdrop-filter: blur(24px) saturate(170%);
+  }
+  .chat-stage > .sidebar-drawer:not([data-collapsed]) { width: 296px; }
+  .dark .chat-stage > .sidebar-drawer { background: rgb(14 52 111 / 0.55); }
+}
+
+@media (width < 48rem) {
+  .chat-blob { width: 260px; height: 260px; filter: blur(70px); }
+  .chat-blob-2 { width: 140px; height: 140px; right: -50px; bottom: -50px; }
+  .chat-viewport.chat-stage > .sidebar-drawer[inert] { box-shadow: none; }
+}
+
+/* Kính lỏng kiểu iOS. Blur nằm ở lớp .chat-composer-lens (useLiquidGlass thêm bộ lọc uốn nền trên Chromium);
+   đặt backdrop-filter lên chính khung thì các lớp bên trong không thấy được tin nhắn phía sau. */
 .chat-composer-glass {
-  border: 1px solid var(--field);
-  border-radius: 2rem;
-  background: var(--tint);
-  box-shadow: 0 8px 24px rgb(3 18 42 / 0.15), inset 0 1px 0 rgb(255 255 255 / 0.15);
+  border: 0;
+  border-radius: 33px;
+  isolation: isolate;
+  box-shadow: 0 0 0 0.5px var(--lq-edge), var(--lq-drop);
+  transition: box-shadow 0.25s;
 }
 
-.chat-composer-glass:not(:has(> ul, > .chat-composer-layout[data-expanded])) {
-  border-radius: 999px;
+.chat-composer-lens,
+.chat-composer-glass::before,
+.chat-composer-glass::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.chat-composer-lens {
+  background: radial-gradient(60% 130% at 35% 50%, var(--lq-core), transparent), var(--lq-tint);
+  -webkit-backdrop-filter: blur(6px) saturate(var(--lq-saturate));
+  backdrop-filter: blur(6px) saturate(var(--lq-saturate));
+}
+.chat-composer-glass::before { content: ""; z-index: 0; box-shadow: var(--lq-rim); }
+.chat-composer-glass::after {
+  content: "";
+  -webkit-backdrop-filter: blur(3px) brightness(1.06);
+  backdrop-filter: blur(3px) brightness(1.06);
+  -webkit-mask-image:
+    linear-gradient(#000, transparent 14px, transparent calc(100% - 14px), #000),
+    linear-gradient(90deg, #000, transparent 22px, transparent calc(100% - 22px), #000);
+  mask-image:
+    linear-gradient(#000, transparent 14px, transparent calc(100% - 14px), #000),
+    linear-gradient(90deg, #000, transparent 22px, transparent calc(100% - 22px), #000);
 }
 
-.chat-composer-glass:focus-within { border-color: var(--accent); }
+.chat-composer-glass:focus-within { box-shadow: 0 0 0 1.5px rgb(7 127 228 / 0.55), var(--lq-drop); }
+
+.glass-btn.chat-composer-btn { width: 46px; height: 46px; flex: none; padding: 0; border-radius: 50%; }
+.glass-btn.chat-composer-btn { --gb-bg: var(--lq-tint); --gb-border: transparent; --gb-shadow: 0 0 0 0.5px var(--lq-edge); }
+.glass-btn.chat-send-glass {
+  --gb-text: var(--ptxt);
+  --gb-bg: var(--pbg);
+  --gb-bg-hover: var(--pbgh);
+}
+
+.glass-btn.chat-scroll-latest {
+  --gb-bg: radial-gradient(circle at 50% 50%, var(--lq-core), transparent 72%);
+  --gb-bg-hover: var(--lq-tint);
+  --gb-border: transparent;
+  --gb-border-hover: transparent;
+  --gb-hi: transparent;
+  --gb-shadow: var(--lq-rim), 0 0 0 0.5px var(--lq-edge), var(--lq-drop);
+  --gb-shadow-hover: var(--lq-rim), 0 0 0 0.5px var(--lq-edge), var(--lq-drop);
+  --gb-sheen: transparent;
+  border: 0;
+  -webkit-backdrop-filter: blur(4px) saturate(var(--lq-saturate));
+  backdrop-filter: blur(4px) saturate(var(--lq-saturate));
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  padding: 0;
+  border-radius: 50%;
+  transition: opacity 0.2s, transform 0.2s, background 0.25s, box-shadow 0.25s;
+}
+.glass-btn.chat-scroll-latest[inert] { opacity: 0; transform: translateY(8px); pointer-events: none; }
+
+.chat-user-bubble {
+  border-radius: 20px 20px 6px 20px;
+  color: var(--utxt);
+  line-height: 1.55;
+  background: var(--lq-bubble);
+  box-shadow: inset 0 0 0 1px var(--lq-bubble-line), inset 0 1px 0 var(--lq-bubble-top), var(--lq-bubble-drop);
+}
 
 .chat-glass-button {
-  --chat-button-glint: var(--bubble-user);
-  --chat-button-fill: var(--tint);
-  --chat-button-edge: var(--line);
+  --chat-button-glint: var(--glass2, var(--bubble-user));
+  --chat-button-fill: var(--glass, var(--tint));
+  --chat-button-edge: var(--ubd, var(--line));
   border: 1px solid var(--chat-button-edge);
   background: var(--chat-button-fill);
   background: linear-gradient(155deg,
@@ -137,6 +398,83 @@
   outline-offset: 2px;
 }
 
+/* Một kiểu thanh cuộn cho sidebar, khung chat, panel Điều và hộp thoại. */
+.chat-viewport { --scroll-thumb: rgb(125 160 205 / 0.65); }
+.chat-viewport, .chat-viewport * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+/* ===== Hộp thoại kính: chia sẻ, góp ý/báo cáo, cài đặt =====
+   Đổi token màu ngay trên dialog nên mọi phần con (bg-surface, bg-tint, border-line...) tự thành kính. */
+.glass-dialog {
+  --surface: rgb(255 255 255 / 0.72);
+  --tint: rgb(255 255 255 / 0.5);
+  --line: rgb(13 71 161 / 0.14);
+  --field: rgb(13 71 161 / 0.28);
+  --bubble-user: rgb(7 127 228 / 0.14);
+  --popup: #fff;
+  --popup-hover: #eaf3fd;
+  --dialog-fill: linear-gradient(160deg, rgb(230 246 255 / 0.95), rgb(250 252 255 / 0.94) 45%, rgb(230 240 254 / 0.95));
+  --primary-fill: linear-gradient(180deg, rgb(59 110 240 / 0.9), rgb(13 71 161 / 0.95));
+  --primary-hover: linear-gradient(180deg, rgb(78 128 250 / 0.95), rgb(18 84 184 / 0.98));
+  border: 1px solid var(--bd);
+  border-radius: 24px;
+  background: var(--dialog-fill);
+  box-shadow: inset 0 1px 0 var(--hi), 0 30px 70px -20px rgb(6 24 60 / 0.5);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+}
+
+.dark .glass-dialog {
+  --surface: rgb(255 255 255 / 0.06);
+  --tint: rgb(255 255 255 / 0.07);
+  --line: rgb(255 255 255 / 0.12);
+  --field: rgb(255 255 255 / 0.24);
+  --bubble-user: rgb(34 184 240 / 0.18);
+  --popup: #12244a;
+  --popup-hover: #1c3463;
+  --dialog-fill: linear-gradient(160deg, rgb(13 38 88 / 0.88), rgb(8 22 52 / 0.88) 45%, rgb(9 44 76 / 0.88));
+  --primary-fill: linear-gradient(180deg, rgb(70 125 245 / 0.75), rgb(30 78 200 / 0.75));
+  --primary-hover: linear-gradient(180deg, rgb(90 145 255 / 0.9), rgb(40 92 220 / 0.9));
+}
+
+.glass-dialog::backdrop { background: rgb(6 24 60 / 0.3); }
+.glass-dialog .profile-safe-bottom.border-t { background: var(--tint); }
+.glass-dialog :is(button, select, textarea, fieldset label, input:not([type="radio"], [type="checkbox"])) { border-radius: 12px; }
+
+.glass-dialog option { color: var(--heading); background: var(--popup); }
+.glass-dialog [role="listbox"] { background: var(--popup); }
+.glass-dialog [role="option"]:is(:hover, [aria-selected="true"]) { background: var(--popup-hover); }
+
+/* Nút chính và tab đang chọn (tab chỉ từ 640px, điện thoại dùng nền nhạt). */
+.glass-dialog button.bg-ctu-navy,
+.glass-dialog .chat-glass-primary {
+  border: 1px solid rgb(255 255 255 / 0.35);
+  color: #fff;
+  background: var(--primary-fill);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 20px -8px rgb(13 71 161 / 0.5);
+}
+.glass-dialog button.bg-ctu-navy:not(:disabled):hover,
+.glass-dialog .chat-glass-primary:not(:disabled):hover { background: var(--primary-hover); }
+
+@media (width >= 40rem) {
+  .glass-dialog [role="tab"][aria-selected="true"] {
+    background: var(--primary-fill);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 20px -8px rgb(13 71 161 / 0.5);
+  }
+}
+
+.glass-dialog :is(input:not([type="radio"], [type="checkbox"]), select, textarea):focus-visible {
+  border-color: var(--bd2);
+  outline: 0;
+  box-shadow: 0 0 0 4px var(--active), 0 0 0 1px var(--accent);
+}
+
+@media (width < 40rem) {
+  .glass-dialog:is(.profile-dialog, .share-dialog) { border-width: 1px 0 0; border-radius: 24px 24px 0 0; }
+}
+
 .chat-glass-panel {
   border: 1px solid var(--line);
   background: var(--surface);
@@ -144,14 +482,6 @@
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .chat-composer-glass {
-    background: linear-gradient(145deg,
-      color-mix(in srgb, var(--bubble-user) 83%, transparent),
-      color-mix(in srgb, var(--tint) 75%, transparent));
-    -webkit-backdrop-filter: blur(16px) saturate(135%);
-    backdrop-filter: blur(16px) saturate(135%);
-  }
-
   .chat-glass-panel {
     background: linear-gradient(150deg,
       color-mix(in srgb, var(--surface) 96%, transparent),
@@ -209,9 +539,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   .chat-message-action:hover {
-    color: var(--accent);
-    background: linear-gradient(155deg, var(--bubble-user), var(--tint));
-    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--heading);
+    background: rgb(100 116 139 / 0.16);
   }
 
   .chat-message-action:is(:hover, :focus-visible) .chat-message-action-hint { display: block; }
@@ -239,7 +568,7 @@
 }
 
 .sidebar-scrollbar {
-  scrollbar-color: rgb(255 255 255 / 0.32) transparent;
+  scrollbar-color: var(--scroll-thumb, rgb(255 255 255 / 0.32)) transparent;
   scrollbar-width: thin;
 }
 

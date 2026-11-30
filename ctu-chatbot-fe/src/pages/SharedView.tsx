@@ -6,6 +6,7 @@ import BrandLockup from '../components/BrandLockup'
 import Composer from '../components/chat/Composer'
 import MessageBubble, { type UiMessage } from '../components/chat/MessageBubble'
 import ReferencePanel from '../components/chat/ReferencePanel'
+import ScrollToLatest from '../components/chat/ScrollToLatest'
 import Icon from '../components/Icon'
 import Logo from '../components/Logo'
 import PrefToggles from '../components/PrefToggles'
@@ -233,9 +234,10 @@ export default function SharedView() {
           </div>
 
           {canChat ? (
-            <Composer value={draft} onChange={setDraft} onSend={() => send(draft)} onStop={() => abortRef.current?.abort()} busy={busy} />
+            <Composer floating={<ScrollToLatest scrollRef={scrollRef} stickRef={stickRef} busy={busy} />} value={draft} onChange={setDraft} onSend={() => send(draft)} onStop={() => abortRef.current?.abort()} busy={busy} />
           ) : (
-            <div className="flex justify-center px-4 pb-6 pt-2 sm:px-8">
+            <div className="relative z-10 flex justify-center px-4 pb-6 pt-2 sm:px-8">
+              <ScrollToLatest scrollRef={scrollRef} stickRef={stickRef} busy={busy} />
               <div className="flex w-full max-w-[860px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-tint px-5 py-3.5 text-sm text-heading">
                 <span role="status">{needLogin ? t('share.publicLoginToChat') : t('share.publicViewOnly')}</span>
                 {needLogin && (

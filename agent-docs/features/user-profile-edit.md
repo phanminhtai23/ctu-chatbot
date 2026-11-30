@@ -40,3 +40,4 @@ Trang `/profile` được thay bằng hộp thoại (`components/ProfileDialog.t
 - Tab **Cài đặt**, **Nguồn hỏi**, **Dung lượng**, **Ủng hộ** có icon, trạng thái chọn rõ ràng; dưới 640px thu gọn nhãn thành icon có tên truy cập. Điều hướng bàn phím dùng ArrowUp/ArrowDown, Home/End theo `aria-orientation="vertical"`.
 - Form chia nhóm Hồ sơ và Tuỳ chọn hiển thị; họ tên/ngày sinh nằm cùng hàng trên desktop. Nút Lưu và Đăng xuất ở footer cố định của tab Cài đặt.
 - Chuyển tab vẫn giữ form đang nhập; lối tắt dung lượng vẫn mở trực tiếp tab Dung lượng.
+- 2026-11-30: hộp thoại chuyển sang giao diện kính (`.glass-dialog` trong `app-routes.css`, đổi token màu trên dialog, có bản tối); không đổi logic.

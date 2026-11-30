@@ -129,7 +129,7 @@ export default function ReferencePanel({ source, onClose }: Props) {
     <aside
       role="complementary"
       aria-label={t('ref.title')}
-      className="fixed inset-0 z-40 flex min-h-0 flex-col bg-surface lg:static lg:inset-auto lg:z-auto lg:w-[46%] lg:max-w-[780px] lg:flex-none lg:border-l lg:border-line"
+      className="reference-panel fixed inset-0 z-40 flex min-h-0 flex-col bg-surface lg:static lg:inset-auto lg:z-auto lg:w-[46%] lg:max-w-[780px] lg:flex-none lg:border-l lg:border-line"
     >
       <div className="flex items-center gap-3 bg-ctu-navy px-4 py-3 text-white">
         <Icon name="doc" size={20} className="flex-none text-ctu-gold-active" />

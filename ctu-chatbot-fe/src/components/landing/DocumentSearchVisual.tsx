@@ -90,7 +90,7 @@ export default function DocumentSearchVisual() {
                 strokeOpacity="0.8"
                 filter={`url(#${id}-shadow)`}
               />
-              <text x="24" y="29" fill="#5c7b9d" fontSize="9" fontWeight="500" letterSpacing="1.5">
+              <text x="24" y="29" fill="#5c7b9d" fontSize="12" fontWeight="500" letterSpacing="1.2">
                 {t('landing.docs.document').toUpperCase()} · 0{index + 1}
               </text>
               <path

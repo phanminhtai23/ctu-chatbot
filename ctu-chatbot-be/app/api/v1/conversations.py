@@ -365,6 +365,8 @@ def stream_response(
     hit = _pre_screen(db, user, text, bool(attachments))  # chửi: 422; chào hỏi: trả lời có sẵn (cả hai tính giới hạn); câu gợi ý: có sẵn, không tính giới hạn
     queue = get_turn_queue()
     ticket = _admit(db, user, hit, queue)
+    # Đọc user.id ở trên đã mở lại giao dịch: trả kết nối về pool trước khi chờ hàng đợi và stream, nếu không mỗi lượt giữ một kết nối.
+    db.rollback()
 
     def events() -> Generator[str, None, None]:
         holding = False

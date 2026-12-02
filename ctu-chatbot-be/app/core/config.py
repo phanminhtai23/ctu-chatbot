@@ -9,6 +9,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://ctu:ctu_dev_password@localhost:5433/ctu_chatbot"
     db_pool_size: int = Field(default=10, ge=1)
     db_max_overflow: int = Field(default=20, ge=0)
+    # Pool riêng của checkpointer LangGraph (lịch sử chat); mỗi lượt chat đang chạy mượn 1 kết nối lúc đọc/ghi checkpoint.
+    checkpoint_pool_size: int = Field(default=20, ge=1)
+    # Số luồng chạy code đồng bộ (endpoint `def`, lượt chat stream, gọi LLM). Thư viện mặc định 40; luồng chủ yếu ngồi chờ
+    # LLM/DB nên nâng được, nhưng phải lớn hơn CHAT_MAX_CONCURRENT để còn luồng cho đăng nhập, lịch sử, admin.
+    worker_threads: int = Field(default=100, ge=1)
     deepseek_api_key: str = ""
 
     # LLM (Gemini) đi qua api-key-round-robin.

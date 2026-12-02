@@ -204,3 +204,18 @@ def test_stream_emits_queued_event_while_waiting(client, auth_headers, monkeypat
     res = client.post(f"/api/v1/conversations/{conv_id}/messages/stream", headers=auth_headers, json={"content": "điểm D có đậu không"})
     assert res.text.index("event: queued") < res.text.index("event: start") < res.text.index("event: done")
     assert '"position": 1' in res.text
+
+
+def test_worker_threads_setting_sets_the_shared_threadpool(monkeypatch):
+    import anyio
+    import anyio.to_thread
+
+    from app import main
+
+    monkeypatch.setattr(main.settings, "worker_threads", 100)
+
+    async def check():
+        main.apply_worker_threads()
+        return anyio.to_thread.current_default_thread_limiter().total_tokens
+
+    assert anyio.run(check) == 100

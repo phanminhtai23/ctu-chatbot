@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
+import anyio.to_thread
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -107,14 +108,20 @@ def build_retriever() -> Retriever | None:
         return None
 
 
+def apply_worker_threads() -> None:
+    # Mọi endpoint `def` và lượt chat stream dùng chung threadpool mặc định của AnyIO; phải đặt trong event loop đang chạy.
+    anyio.to_thread.current_default_thread_limiter().total_tokens = settings.worker_threads
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    apply_worker_threads()
     # Checkpointer Postgres của LangGraph: lưu lịch sử chat theo thread_id (= id cuộc trò chuyện).
     # Kết nối bắt buộc autocommit + dict_row + prepare_threshold=0 (theo yêu cầu của PostgresSaver).
     pool = ConnectionPool(
         conninfo=settings.database_url.replace("postgresql+psycopg2://", "postgresql://"),
         min_size=1,
-        max_size=10,
+        max_size=settings.checkpoint_pool_size,
         kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
         open=False,
     )

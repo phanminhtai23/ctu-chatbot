@@ -161,7 +161,9 @@ Các biến backend nằm trong `/home/opc/projects/ctu-chatbot/ctu-chatbot-be/.
 | `ALLOWED_EMAIL_DOMAINS` | Danh sách JSON, mặc định `["ctu.edu.vn","edu.ctu.vn"]`. Email sinh viên thật là `@student.ctu.edu.vn` nên khớp `ctu.edu.vn` (subdomain được chấp nhận). **Không đặt `[]` ở production** (cho mọi email đăng nhập). |
 | `CORS_ORIGINS` | FE và API cùng origin qua Nginx nên thường không cần đổi. Nếu tách domain, khai báo origin FE dạng JSON. |
 | `CHAT_RATE_LIMIT` | Giới hạn mỗi người dùng. Khuyến nghị `10/5m,40/1d` (xem mục 7). |
-| `CHAT_MAX_CONCURRENT` | Số lượt chat chạy đồng thời, mặc định 4; tăng lên 8 nếu hạn mức Gemini đủ. |
+| `CHAT_MAX_CONCURRENT` | Số lượt chat chạy đồng thời, mặc định 4; tăng lên 8 nếu hạn mức Gemini đủ. Luôn nhỏ hơn `WORKER_THREADS`. |
+| `WORKER_THREADS` | Số luồng backend chạy code đồng bộ, mặc định 100 (thư viện mặc định 40). Mỗi lượt chat đang chạy hoặc đang chờ giữ 1 luồng; phần còn lại phục vụ đăng nhập, lịch sử, admin. |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `CHECKPOINT_POOL_SIZE` | Kết nối Postgres: mặc định 10 + 20 cho API và 20 cho lịch sử chat, tổng tối đa 50, dưới giới hạn 100 kết nối mặc định của Postgres. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_FOLDER` | Nơi lưu ảnh đại diện và PDF/ảnh người dùng tải lên (Cloudinary Console → Dashboard → API Keys). Thiếu thì tính năng tải file trả 503. **API Secret là bí mật, chỉ để ở backend.** |
 | `USER_STORAGE_QUOTA_MB`, `USER_UPLOAD_MAX_MB` | Dung lượng tối đa mỗi người dùng (mặc định 20) và mỗi lần tải (mặc định 5), tính bằng MB. |
 | `KB_MIN_SCORE`, `KB_STRONG_SCORE` | Ngưỡng tra cứu "Kiến thức bổ sung" do admin nhập (mặc định 0,72 và 0,80; đo bằng embedding Gemini thật). Thường không cần đổi. |

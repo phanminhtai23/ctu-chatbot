@@ -39,7 +39,7 @@ logger = logging.getLogger("app.chat")
 
 # Từ khoá về điểm/tín chỉ: cần ít nhất HAI con số mới đáng trích (ví dụ tổng TC và ĐTBCTL).
 _KEYWORDS = re.compile(
-    r"đtbctl|đtbchk|đtbcnh|điểm\s*(tb|trung bình)|trung bình chung|tích lũy|tín chỉ|\btc\b|\bchỉ\b|xuất sắc|giỏi|tốt nghiệp",
+    r"đtbctl|đtbchk|đtbcnh|điểm\s*(tb|trung bình)|trung bình chung|tích lũy|tín chỉ|\btc\b|\d\s*(?:t[íi]nh?\s+)?chỉ\b|xuất sắc|giỏi|tốt nghiệp",
     re.IGNORECASE,
 )
 # Từ khoá về quy định có ngưỡng (cảnh báo, học bổng, hạng tốt nghiệp...): một con số là đủ.
@@ -60,6 +60,22 @@ _SCORE10_SCALE = re.compile(r"thang (?:10|mười)\b|10-point scale", re.IGNOREC
 _COURSE_NUMERIC_SCORE = re.compile(rf"{_CREDIT_AMOUNT}\s+(?:(?:được|đạt|điểm)\s+)?([+-]?\d+(?:[.,]\d+)?)\b", re.IGNORECASE)
 _COURSE_LETTER = re.compile(rf"{_CREDIT_AMOUNT}\s+(?:điểm\s+)?[abcdfmiw](?:\+)?\b", re.IGNORECASE)
 _TRANSCRIPT_MESSAGES = 6
+# Chủ đề có nhắc tín chỉ/tốt nghiệp/hạng nhưng không phải tính điểm. Số liệu cũ trong lịch sử không được kéo vào đây.
+_NOT_A_CALCULATION = re.compile(
+    r"chứng chỉ|chứng nhận|toeic|ielts|toefl|vstep|chuẩn đầu ra|thủ tục|hồ sơ|\bnộp\b|\bđơn\b|giấy tờ|học phí|lệ phí|lịch (?:học|thi)|"
+    r"đăng ký|mỗi (?:học )?kỳ|thời hạn|thời gian|ký túc xá|\bktx\b|lễ tốt nghiệp",
+    re.IGNORECASE,
+)
+_PERSONAL = re.compile(r"\b(?:mình|em|tôi|tớ|không có|chưa|bị|bạn (?:a|b)|ai)\b", re.IGNORECASE)
+_OWN_NUMBER = re.compile(r"(?<![\w.,])\d")
+_RANK = r"(?:xuất sắc|giỏi|khá|trung bình)"
+# Câu không có con số vẫn là yêu cầu tính nếu hỏi thẳng kết quả: "vậy mình đạt giỏi được không", "cần mấy tín chỉ A".
+_CALCULATION_INTENT = re.compile(
+    rf"(?:đạt|lên|giữ|lấy|ra trường|tốt nghiệp|xếp)\s+(?:được\s+)?(?:loại|hạng|bằng)?\s*(?:{_RANK}|gì|nào)|(?:loại|hạng)\s+(?:gì|nào)|"
+    r"tối đa|cao nhất|(?:bao nhiêu|mấy)\s*(?:tín chỉ|chỉ\b|tc\b|điểm)|tính (?:lại|giúp|điểm|đtb|gpa)|còn lại|"
+    r"\b(?:gpa|graduat\w+|rank|credits)\b",
+    re.IGNORECASE,
+)
 # Câu hỏi còn ý khác ngoài phép tính: để LLM diễn đạt dựa trên kết quả tính sẵn.
 _NEEDS_EXPLANATION = re.compile(
     r"vì sao|tại sao|giải thích|nghĩa là|cải thiện|điểm f\b|học bổng|học phí|kỷ luật",
@@ -100,8 +116,11 @@ def looks_like_gpa_question(history: list[BaseMessage]) -> bool:
     if not questions:
         return False
     latest = questions[-1].strip()
-    if not (_KEYWORDS.search(latest) or _RULE_KEYWORDS.search(latest) or _FOLLOW_UP.search(latest) or _NUMBER.fullmatch(latest)):
+    if not any(p.search(latest) for p in (_KEYWORDS, _RULE_KEYWORDS, _FOLLOW_UP, _CALCULATION_INTENT)) and not _NUMBER.fullmatch(latest):
         return False  # không gọi trích số liệu chỉ vì một lượt cũ từng hỏi về tính điểm
+    # Câu về quy định có ngưỡng (cảnh báo, học bổng...) có thể là câu trả lời không kèm số cho bot: "không có môn F".
+    if not wants_calculation(latest) and not (_RULE_KEYWORDS.search(latest) and _PERSONAL.search(latest)):
+        return False
     recent = " ".join(questions)[-1500:]
     # "Điều 14" không phải số liệu điểm.
     numbers = _NUMBER.findall(_ARTICLE_REF.sub(" ", recent))
@@ -110,6 +129,15 @@ def looks_like_gpa_question(history: list[BaseMessage]) -> bool:
     if numbers and _SEMESTER_GPA.search(latest) and _CREDIT_INPUT.search(recent):
         return True  # một môn có tín chỉ kèm một môn thiếu tín chỉ vẫn cần trích đầy đủ
     return bool(_KEYWORDS.search(recent)) and len(numbers) >= 2
+
+
+def wants_calculation(question: str) -> bool:
+    """Chính câu mới nhất có yêu cầu hoặc cung cấp số liệu tính điểm hay không (không dựa vào các lượt cũ)."""
+    text = _ARTICLE_REF.sub(" ", question)
+    if _NOT_A_CALCULATION.search(text):
+        # "đã nộp chứng chỉ, học 100 chỉ, ĐTBCTL 3,2" vẫn là dữ liệu tính; "nộp chứng chỉ B1" thì không.
+        return bool(_CREDIT_INPUT.search(text) and _CUMULATIVE_GPA.search(text))
+    return bool(_OWN_NUMBER.search(text) or _FOLLOW_UP.search(text) or _CALCULATION_INTENT.search(text))
 
 
 def _number(value) -> float | None:
@@ -320,9 +348,11 @@ def build_report_from_extraction(
             return GpaReply(GPA_SCOPE_QUESTION, pending)
         if credit_updates:
             facts = replace(facts, **credit_updates)
-        if facts.missing_exclusion_count or facts.assumed_all_counted:
+        relevant = credit_updates or not question or wants_calculation(question)
+        if relevant and (facts.missing_exclusion_count or facts.assumed_all_counted):
             return ask_for_gpa_credits(facts)
-        result = analyze(facts)
+        # Câu mới nhất không hỏi tính điểm thì số liệu này chỉ là của lượt cũ: không dự phóng lại.
+        result = analyze(facts) if relevant else None
         if result is not None:
             if credit_updates:
                 return GpaReply(format_projection(facts, result))

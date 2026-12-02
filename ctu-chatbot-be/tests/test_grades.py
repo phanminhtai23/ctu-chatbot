@@ -237,6 +237,54 @@ def test_current_gpa_copied_as_final_gpa_does_not_hide_the_projection(extra, dir
     assert isinstance(report, GpaReply) is direct
 
 
+PROJECTION_QUESTION = (
+    "Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Cả hai đều là tín chỉ tính điểm. "
+    "Mình có thể tốt nghiệp loại xuất sắc không?"
+)
+STALE_FACTS = (
+    '{"total_credits": 151, "done_credits": 100, "current_gpa": 3.2, "target_rank": "xuất sắc", "excluded_done": 0, "excluded_total": 0}'
+)
+
+
+class _StaleLLM:
+    """Giả model chép lại số liệu của lượt cũ, đúng như lỗi người dùng báo."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def stream(self, messages):
+        self.calls += 1
+        yield AIMessageChunk(content=STALE_FACTS)
+
+
+@pytest.mark.parametrize("question", [
+    "Nộp bằng tiếng anh như nào", "Nộp chứng chỉ tiếng anh thay thế", "Nộp chứng chỉ tiếng anh thay thế thì làm thế nào",
+    "Chứng chỉ B1 có đủ để tốt nghiệp không", "TOEIC 600 thì được miễn mấy tín chỉ", "mình chỉ muốn hỏi lịch học",
+    "Điều kiện tốt nghiệp là gì", "Học phí 1 tín chỉ bao nhiêu", "Mỗi học kỳ được đăng ký tối đa bao nhiêu tín chỉ",
+    "Học bổng giỏi cần gì", "Điều 34 nói gì về tốt nghiệp", "???", "Đúng r", "Cảm ơn bạn", "Thủ tục xét tốt nghiệp thế nào",
+])
+def test_unrelated_question_after_a_projection_never_repeats_the_old_calculation(question):
+    llm = _StaleLLM()
+    history = [HumanMessage(content=PROJECTION_QUESTION), AIMessage(content="Không thể..."), HumanMessage(content=question)]
+    report = build_gpa_report(llm, history)
+    assert report == "" and llm.calls == 0, report
+
+
+@pytest.mark.parametrize("question", ["Mình bị kỷ luật thì sao?", "Mình chưa từng bị cảnh báo học tập"])
+def test_rule_question_without_numbers_does_not_bring_back_the_old_projection(question):
+    history = [HumanMessage(content=PROJECTION_QUESTION), AIMessage(content="Không thể..."), HumanMessage(content=question)]
+    assert build_gpa_report(_StaleLLM(), history) == ""
+
+
+@pytest.mark.parametrize("question", [
+    "Vậy mình đạt loại giỏi được không", "Cần bao nhiêu tín chỉ A nữa", "Thế cao nhất mình được loại gì", "Tính lại giúp mình",
+    "Giờ mình học được 110 chỉ, 3,3 rồi",
+])
+def test_real_follow_up_calculation_still_works(question):
+    history = [HumanMessage(content=PROJECTION_QUESTION), AIMessage(content="Không thể..."), HumanMessage(content=question)]
+    assert isinstance(build_gpa_report(_StaleLLM(), history), GpaReply)
+
+
 # ---- trích số liệu từ LLM ----
 
 

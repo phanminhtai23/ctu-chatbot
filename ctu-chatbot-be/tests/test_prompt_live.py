@@ -125,6 +125,18 @@ def test_english_question_about_a_specific_rank_is_not_answered_in_vietnamese(ch
     assert re.search(r"3[.,]58", text) and not re.search(r"tín chỉ|điểm|bạn", text), text
 
 
+@pytest.mark.parametrize("follow_ups", [
+    ["Nộp bằng tiếng anh như nào", "Nộp chứng chỉ tiếng anh thay thế", "Nộp chứng chỉ tiếng anh thay thế thì làm thế nào"],
+    ["Điều kiện tốt nghiệp là gì?"],
+])
+def test_topic_change_after_a_projection_does_not_repeat_it(chat, follow_ups):
+    chat("Chương trình 151 tín chỉ, mình đã học 100 tín chỉ với ĐTBCTL 3,2. Cả hai đều là tín chỉ tính điểm. Mình có thể tốt nghiệp loại xuất sắc không?")
+    for question in follow_ups:
+        reply, answer = chat(question)
+        assert "3,47" not in answer and "TC A ít nhất" not in reply.content, reply.content
+        assert re.search(r"chứng chỉ|tiếng anh|ngoại ngữ|điều kiện|phòng đào tạo", answer), answer
+
+
 def test_dormitory_document_is_not_mixed_with_the_academic_regulation(chat):
     reply, answer = chat("Ký túc xá có cho nấu ăn trong phòng không?", routes=[DORM])
     assert reply.additional_kwargs["route"] == DORM, reply.content

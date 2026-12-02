@@ -24,7 +24,13 @@ Admin nhập thêm cặp câu hỏi - câu trả lời (ký túc xá, giờ thư
 - **Giao diện** `/admin/knowledge` (tab "Kiến thức bổ sung"): 3 ô thống kê, cảnh báo khi số vector lệch số mục "đã embedding", form thêm/sửa, "Thử tra cứu", danh sách có tìm kiếm + lọc, nút "Embedding N mục chờ", "Embedding lại tất cả" (có hỏi xác nhận), xoá có xác nhận.
 - Đã thử thật: nhập 2 mục, embedding bằng Gemini, thử tra cứu (0,915 vs 0,644), hỏi chatbot thật "KTX khu A có mấy phòng vậy bạn?" → trả lời "Có 400 phòng... (theo thông tin bổ sung của hệ thống...)"; giao diện chụp bằng Chrome headless. Test: `tests/test_knowledge.py` (20 test).
 
+## Nhiều cách hỏi cho một câu trả lời (2026-12-01)
+- Bảng `knowledge_variants` (migration `a8c2e5f19d47`): mỗi mục có câu hỏi chính và tối đa 20 cách hỏi khác. Không câu hỏi nào được trùng nhau, kể cả giữa các mục (409 `DUPLICATE_QUESTION`).
+- API: `POST`/`PATCH` nhận `variants: string[]`; `PATCH` không gửi `variants` thì giữ nguyên, có gửi thì thay cả danh sách. `stats` thêm `expected_vectors`.
+- Vector: câu chính có id = id mục, cách hỏi khác có id `<id mục>:<id cách hỏi>`. Tra cứu gộp về mục, lấy cách hỏi giống nhất. Embedding lại chỉ nhúng câu mới/đổi; cách hỏi bị gỡ mất vector ngay khi lưu. Mục embedding trước tính năng này vẫn là "đã embedding".
+- Xuất/Sync/transfer mang theo `variants`. File xuất cũ không có `variants` thì Sync giữ các cách hỏi đã thêm trên server.
+- Giao diện: form có nhiều ô câu hỏi (thêm/bớt, báo trùng tại chỗ); mục đã có có nút "Thêm cách hỏi" và "Sửa".
+
 ## Chưa làm
 - Mục chưa có chip "tham chiếu" riêng ở giao diện chat (chỉ có Điều của quy chế): bot nói bằng lời "theo thông tin bổ sung".
-- Mỗi mục một câu hỏi: chưa có nhiều cách diễn đạt cho một câu trả lời (thêm mục khác với câu hỏi khác).
 - Mục kiến thức chưa có nhập hàng loạt (CSV) hay phân loại/gắn thẻ.

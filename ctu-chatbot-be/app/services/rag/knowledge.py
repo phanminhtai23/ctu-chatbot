@@ -1,7 +1,8 @@
 """Kho vector cho kiến thức bổ sung (hỏi-đáp do admin nhập): một collection riêng trong cùng thư mục ChromaDB.
 
 Vector tạo từ CÂU HỎI (so khớp câu hỏi người dùng với câu hỏi đã nhập thì chính xác hơn so với nhúng cả câu trả lời);
-câu trả lời nằm trong metadata để đưa thẳng vào prompt.
+câu trả lời nằm trong metadata để đưa thẳng vào prompt. Một mục có thể có nhiều cách hỏi: câu hỏi chính có id bằng id mục,
+cách hỏi khác có id "<id mục>:<id cách hỏi>"; tra cứu gộp về mục và lấy cách hỏi giống nhất.
 """
 
 import uuid
@@ -13,6 +14,11 @@ import chromadb
 from app.services.rag.embeddings import Embedder
 
 COLLECTION = "knowledge-qa"
+MAX_VARIANTS = 20  # số cách hỏi khác tối đa của một mục
+
+
+def entry_id_of(vector_id: str) -> str:
+    return vector_id.partition(":")[0]
 
 
 @dataclass(frozen=True)
@@ -46,6 +52,22 @@ class KnowledgeStore:
         vectors = result["embeddings"]
         return {entry_id: list(map(float, vector)) for entry_id, vector in zip(result["ids"], vectors)}
 
+    def stored(self, ids: list[str]) -> dict[str, tuple[str, list[float]]]:
+        """{id: (câu hỏi lúc nhúng, vector)} của các id đang có, để dùng lại vector khi câu hỏi không đổi."""
+        if not ids:
+            return {}
+        result = self._collection.get(ids=ids, include=["embeddings", "documents"])
+        return {
+            vector_id: (question, list(map(float, vector)))
+            for vector_id, question, vector in zip(result["ids"], result["documents"], result["embeddings"])
+        }
+
+    def delete_entry(self, entry_id: str, keep: set[str] = frozenset()) -> None:
+        """Gỡ vector của một mục (câu hỏi chính và mọi cách hỏi khác), trừ các id trong `keep`."""
+        stale = [i for i in self.ids() if entry_id_of(i) == entry_id and i not in keep]
+        if stale:
+            self._collection.delete(ids=stale)
+
     def upsert_vector(self, entry_id: str, question: str, answer: str, vector: list[float]) -> None:
         self._collection.upsert(ids=[entry_id], embeddings=[vector], documents=[question], metadatas=[{"answer": answer}])
 
@@ -75,12 +97,16 @@ class KnowledgeStore:
         total = self.count()
         if total == 0:
             return []
-        result = self._collection.query(query_embeddings=[self._embedder.embed_query(query)], n_results=min(k, total))
-        hits = []
-        for entry_id, question, meta, distance in zip(
+        result = self._collection.query(query_embeddings=[self._embedder.embed_query(query)], n_results=min(k * (MAX_VARIANTS + 1), total))
+        hits: list[KbHit] = []
+        seen: set[str] = set()
+        for vector_id, question, meta, distance in zip(
             result["ids"][0], result["documents"][0], result["metadatas"][0], result["distances"][0]
         ):
             score = round(1.0 - float(distance), 4)
-            if score >= min_score:
+            entry_id = entry_id_of(vector_id)
+            # Kết quả xếp theo độ giống: lần gặp đầu là cách hỏi khớp nhất của mục, các cách hỏi sau của mục đó bỏ qua.
+            if score >= min_score and entry_id not in seen and len(hits) < k:
+                seen.add(entry_id)
                 hits.append(KbHit(entry_id, question, str(meta.get("answer", "")), score))
         return hits

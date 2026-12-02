@@ -9,6 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.api.v1.admin_knowledge import get_knowledge_store_optional
 from app.core.config import settings
 from app.main import app
+from app.services import knowledge as kb_service
 from app.services.chat import graph as graph_module
 from app.services.chat import scope
 from app.services.chat.graph import build_chat_graph, build_system_prompt
@@ -110,7 +111,7 @@ def test_create_list_and_reject_duplicates_and_bad_input(client, store, admin_he
 
     body = client.get(URL, headers=admin_headers).json()
     assert body["total"] == 1 and body["items"][0]["id"] == entry["id"]
-    assert body["stats"] == {"total": 1, "embedded": 0, "pending": 1, "vector_count": 0}
+    assert body["stats"] == {"total": 1, "embedded": 0, "pending": 1, "expected_vectors": 0, "vector_count": 0}
 
 
 def test_search_and_state_filter(client, store, admin_headers):
@@ -129,7 +130,7 @@ def test_embedding_moves_entries_into_the_vector_db(client, store, embedder, adm
     res = client.post(f"{URL}/embed", headers=admin_headers)
     assert res.status_code == 200
     assert res.json()["embedded"] == 2
-    assert res.json()["stats"] == {"total": 2, "embedded": 2, "pending": 0, "vector_count": 2}
+    assert res.json()["stats"] == {"total": 2, "embedded": 2, "pending": 0, "expected_vectors": 2, "vector_count": 2}
     assert store.count() == 2
     assert all(i["status"] == "embedded" and i["embedded_at"] for i in client.get(URL, headers=admin_headers).json()["items"])
 
@@ -209,7 +210,7 @@ def test_deployed_snapshot_merges_questions_and_embeds_without_removing_server_e
         "added": 1,
         "updated": 1,
         "embedded": 2,
-        "stats": {"total": 3, "embedded": 3, "pending": 0, "vector_count": 3},
+        "stats": {"total": 3, "embedded": 3, "pending": 0, "expected_vectors": 3, "vector_count": 3},
     }
     items = client.get(URL, headers=admin_headers).json()["items"]
     assert {local["id"], server_only["id"]} <= {item["id"] for item in items}
@@ -252,6 +253,116 @@ def test_try_query_shows_scores_and_which_hits_would_be_used(client, store, admi
     assert res["hits"][0]["used"] is True
     assert res["hits"][-1]["used"] is False and res["hits"][-1]["score"] < res["min_score"]
     assert client.post(f"{URL}/test", headers=admin_headers, json={"query": "  "}).status_code == 422
+
+
+# ---- nhiều cách hỏi cho một câu trả lời ----
+
+MAIN, V1, V2 = "Nộp chứng chỉ tiếng Anh ở đâu?", "Thủ tục công nhận IELTS", "Muốn miễn học phần ngoại ngữ thì sao"
+
+
+def _many(client, headers, variants=(V1, V2), question=MAIN, answer="Nộp tại Phòng Đào tạo."):
+    return client.post(URL, headers=headers, json={"question": question, "answer": answer, "variants": list(variants)})
+
+
+def test_every_phrasing_finds_the_same_answer_once(client, store, embedder, admin_headers):
+    entry = _many(client, admin_headers).json()
+    assert entry["variants"] == [V1, V2] and entry["status"] == "pending"
+    res = client.post(f"{URL}/embed", headers=admin_headers).json()
+    assert res["embedded"] == 1
+    assert res["stats"] == {"total": 1, "embedded": 1, "pending": 0, "expected_vectors": 3, "vector_count": 3}
+    for question in (MAIN, V1, V2):
+        hits = store.search(question, 5)
+        assert [(h.id, h.question, h.answer) for h in hits] == [(entry["id"], question, "Nộp tại Phòng Đào tạo.")]
+
+
+def test_many_phrasings_do_not_push_other_entries_out_of_the_results(client, store, admin_headers):
+    _many(client, admin_headers, variants=[f"chứng chỉ tiếng Anh câu {i}" for i in range(20)])
+    other = _add(client, admin_headers, "Chứng chỉ tin học nộp ở đâu", "Khoa CNTT").json()
+    client.post(f"{URL}/embed", headers=admin_headers)
+    assert other["id"] in [h.id for h in store.search("chứng chỉ tiếng Anh", 3)]
+
+
+def test_editing_can_add_and_remove_phrasings_and_reuses_unchanged_vectors(client, store, embedder, admin_headers):
+    entry = _many(client, admin_headers).json()
+    client.post(f"{URL}/embed", headers=admin_headers)
+    assert embedder.calls["docs"] == 3
+
+    added = client.patch(f"{URL}/{entry['id']}", headers=admin_headers, json={"variants": [V1, V2, "TOEIC nộp chỗ nào"]}).json()
+    assert added["status"] == "pending" and added["question"] == MAIN and len(added["variants"]) == 3
+    client.post(f"{URL}/embed", headers=admin_headers)
+    assert embedder.calls["docs"] == 4 and store.count() == 4  # chỉ nhúng câu mới
+
+    removed = client.patch(f"{URL}/{entry['id']}", headers=admin_headers, json={"variants": [V2]}).json()
+    assert removed["variants"] == [V2] and store.count() == 2  # câu bị gỡ mất vector ngay
+    client.post(f"{URL}/embed", headers=admin_headers)
+    assert embedder.calls["docs"] == 4
+
+    client.patch(f"{URL}/{entry['id']}", headers=admin_headers, json={"answer": "Nộp online."})
+    client.post(f"{URL}/embed", headers=admin_headers)
+    assert embedder.calls["docs"] == 4 and store.search(V2, 1)[0].answer == "Nộp online."
+
+
+def test_editing_without_variants_keeps_them_and_main_question_can_be_swapped(client, store, admin_headers):
+    entry = _many(client, admin_headers).json()
+    kept = client.patch(f"{URL}/{entry['id']}", headers=admin_headers, json={"answer": "Khác"}).json()
+    assert kept["variants"] == [V1, V2]
+    swapped = client.patch(f"{URL}/{entry['id']}", headers=admin_headers, json={"question": V1, "variants": [MAIN, V2]})
+    assert swapped.status_code == 200 and swapped.json()["question"] == V1 and swapped.json()["variants"] == [MAIN, V2]
+    client.post(f"{URL}/embed", headers=admin_headers)
+    assert store.count() == 3 and store.search(MAIN, 1)[0].question == MAIN
+
+
+def test_phrasings_must_be_unique_across_all_entries(client, store, admin_headers):
+    entry = _many(client, admin_headers).json()
+    other = _add(client, admin_headers, "Câu khác", "đáp").json()
+    assert _add(client, admin_headers, V1.upper(), "x").status_code == 409
+    assert _many(client, admin_headers, [V2], question="Mới").status_code == 409
+    assert _many(client, admin_headers, [MAIN], question="Mới").status_code == 409
+    assert _many(client, admin_headers, ["Trùng", "trùng?"], question="Mới").status_code == 409
+    assert _many(client, admin_headers, ["mới"], question="Mới").status_code == 409
+    assert client.patch(f"{URL}/{other['id']}", headers=admin_headers, json={"variants": [V1]}).status_code == 409
+    assert client.patch(f"{URL}/{entry['id']}", headers=admin_headers, json={"question": V1}).status_code == 409
+    assert client.get(URL, headers=admin_headers).json()["total"] == 2
+
+
+def test_phrasing_limits_and_blank_boxes(client, store, admin_headers):
+    assert _many(client, admin_headers, ["  ", V1, ""]).json()["variants"] == [V1]
+    assert _many(client, admin_headers, ["x" * 501], question="A").status_code == 422
+    assert _many(client, admin_headers, [f"câu {i}" for i in range(21)], question="B").status_code == 422
+
+
+def test_search_matches_phrasings_and_delete_removes_all_vectors(client, store, admin_headers):
+    entry = _many(client, admin_headers).json()
+    _add(client, admin_headers, "Câu khác", "đáp")
+    client.post(f"{URL}/embed", headers=admin_headers)
+    assert client.get(URL, headers=admin_headers, params={"q": "ielts"}).json()["total"] == 1
+    assert client.delete(f"{URL}/{entry['id']}", headers=admin_headers).status_code == 204
+    assert store.count() == 1
+    assert _add(client, admin_headers, V1, "dùng lại được").status_code == 201  # xoá mục thì câu hỏi được giải phóng
+
+
+def test_entries_embedded_before_this_feature_stay_embedded(client, store, admin_headers):
+    question, answer = "Câu cũ", "đáp cũ"
+    assert kb_service.content_hash(question, answer, []) == hashlib.sha256(f"{question}\n{answer}".encode()).hexdigest()
+
+
+def test_transfer_and_snapshot_carry_phrasings(client, store, embedder, admin_headers, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "embedding_dim", embedder.DIM)
+    monkeypatch.setattr(settings, "vector_docs_dir", str(tmp_path))
+    entry = _many(client, admin_headers).json()
+    client.post(f"{URL}/embed", headers=admin_headers)
+    transfer = client.get(f"{URL}/transfer", headers=admin_headers).json()
+    client.post(f"{URL}/export", headers=admin_headers)
+    client.delete(f"{URL}/{entry['id']}", headers=admin_headers)
+
+    assert client.post(f"{URL}/transfer", headers=admin_headers, json=transfer).json() == {"added": 1, "updated": 0, "embedded": 1}
+    assert store.count() == 3 and embedder.calls["docs"] == 3  # không nhúng lại
+    item = client.get(URL, headers=admin_headers).json()["items"][0]
+    assert item["variants"] == [V1, V2] and item["status"] == "embedded"
+
+    client.delete(f"{URL}/{item['id']}", headers=admin_headers)
+    assert client.post(f"{URL}/sync", headers=admin_headers).json()["added"] == 1
+    assert client.get(URL, headers=admin_headers).json()["items"][0]["variants"] == [V1, V2] and store.count() == 3
 
 
 # ---- kho vector và bộ tra cứu ----

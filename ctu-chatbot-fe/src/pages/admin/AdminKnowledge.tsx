@@ -7,6 +7,7 @@ import type { TranslationKey } from '../../i18n/vi'
 import {
   MAX_ANSWER,
   MAX_QUESTION,
+  MAX_VARIANTS,
   createEntry,
   deleteEntry,
   embedOne,
@@ -51,6 +52,13 @@ const secondaryButton =
 const smallButton =
   'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-3 font-sans text-[13px] text-heading hover:bg-tint disabled:cursor-not-allowed disabled:opacity-50'
 
+const questionKey = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase().replace(/[ ?!.]+$/, '')
+
+/** Một ô nhập câu hỏi; `id` cố định để thêm/bớt ô không làm mất chỗ đang gõ. */
+type QuestionBox = { id: number; text: string }
+let nextBoxId = 1
+const box = (text = ''): QuestionBox => ({ id: nextBoxId++, text })
+
 function StatusBadge({ state }: { state: KnowledgeState }) {
   const { t } = useI18n()
   const tone =
@@ -77,7 +85,8 @@ export default function AdminKnowledge() {
   const [busy, setBusy] = useState<string | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [question, setQuestion] = useState('')
+  const [boxes, setBoxes] = useState<QuestionBox[]>(() => [box()])
+  const focusBox = useRef<number | null>(null) // ô vừa thêm: đưa con trỏ vào sau khi vẽ xong
   const [answer, setAnswer] = useState('')
 
   const [deleteTarget, setDeleteTarget] = useState<KnowledgeEntry | null>(null)
@@ -104,23 +113,45 @@ export default function AdminKnowledge() {
 
   const stats = data?.stats
   const snapshot = data?.snapshot
-  const mismatch = stats && stats.vector_count !== null && stats.vector_count !== stats.embedded
+  const mismatch = stats && stats.vector_count !== null && stats.vector_count < stats.expected_vectors
 
   const fail = (err: unknown) => setNotice({ kind: 'error', text: t(errorKeys[knowledgeErrorCode(err)]) })
 
   const resetForm = () => {
     setEditingId(null)
-    setQuestion('')
+    setBoxes([box()])
     setAnswer('')
   }
+
+  const [main, ...others] = boxes
+  const filled = boxes.filter((b) => b.text.trim())
+  const duplicates = new Set(
+    filled.filter((b, i) => filled.findIndex((other) => questionKey(other.text) === questionKey(b.text)) < i).map((b) => b.id),
+  )
+  const canAddBox = others.length < MAX_VARIANTS
+
+  const addBox = () => {
+    if (!canAddBox) return
+    const added = box()
+    focusBox.current = added.id
+    setBoxes((list) => [...list, added])
+  }
+  useEffect(() => {
+    if (focusBox.current === null) return
+    const el = document.getElementById(`kb-question-${focusBox.current}`)
+    focusBox.current = null
+    el?.focus({ preventScroll: true })
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [boxes])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy('save')
     setNotice(null)
     try {
-      if (editingId) await updateEntry(editingId, question.trim(), answer.trim())
-      else await createEntry(question.trim(), answer.trim())
+      const variants = others.map((b) => b.text.trim()).filter(Boolean)
+      if (editingId) await updateEntry(editingId, main.text.trim(), answer.trim(), variants)
+      else await createEntry(main.text.trim(), answer.trim(), variants)
       setNotice({ kind: 'ok', text: t(editingId ? 'admin.kb.savedEdit' : 'admin.kb.savedNew') })
       resetForm()
       await load()
@@ -131,12 +162,18 @@ export default function AdminKnowledge() {
     }
   }
 
-  const startEdit = (entry: KnowledgeEntry) => {
+  const startEdit = (entry: KnowledgeEntry, addVariant = false) => {
     setEditingId(entry.id)
-    setQuestion(entry.question)
+    const list = [entry.question, ...entry.variants].map((text) => box(text))
+    if (addVariant && entry.variants.length < MAX_VARIANTS) {
+      const added = box()
+      focusBox.current = added.id
+      list.push(added)
+    }
+    setBoxes(list)
     setAnswer(entry.answer)
     setNotice(null)
-    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    if (!addVariant) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
   const runAction = async (mode: string, action: () => Promise<string>) => {
@@ -213,7 +250,7 @@ export default function AdminKnowledge() {
       {mismatch && (
         <div role="alert" className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border border-[#E7C98A] bg-[#FFF8E8] px-4 py-3 text-sm text-[#6B4A00] dark:border-[#6B5320] dark:bg-[#2A2210] dark:text-[#F5D28A]">
           <Icon name="warn" className="flex-none" />
-          <span className="flex-1">{fillTemplate(t('admin.kb.mismatch'), { vectors: stats?.vector_count ?? 0, embedded: stats?.embedded ?? 0 })}</span>
+          <span className="flex-1">{fillTemplate(t('admin.kb.mismatch'), { vectors: stats?.vector_count ?? 0, expected: stats?.expected_vectors ?? 0 })}</span>
         </div>
       )}
 
@@ -224,18 +261,68 @@ export default function AdminKnowledge() {
         aria-label={t(editingId ? 'admin.kb.formEdit' : 'admin.kb.formNew')}
       >
         <h2 className="m-0 text-lg">{t(editingId ? 'admin.kb.formEdit' : 'admin.kb.formNew')}</h2>
-        <div>
-          <label htmlFor="kb-question" className="mb-1.5 block text-sm font-normal text-heading">{t('admin.kb.question')}</label>
-          <textarea id="kb-question" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={MAX_QUESTION} rows={2} required className={`${fieldClass} resize-y`} />
-          <div className="mt-1 text-right text-xs">{question.length}/{MAX_QUESTION}</div>
-        </div>
+        <fieldset className="m-0 min-w-0 border-0 p-0">
+          <legend className="p-0 text-sm font-semibold text-heading">{t('admin.kb.questions')}</legend>
+          <p className="mb-3 mt-0.5 text-sm">{t('admin.kb.questionsHint')}</p>
+          <div className="flex flex-col gap-3">
+            {boxes.map((item, index) => {
+              const label = index === 0 ? t('admin.kb.mainQuestion') : fillTemplate(t('admin.kb.variantN'), { n: index })
+              const duplicate = duplicates.has(item.id)
+              return (
+                <div key={item.id}>
+                  <label htmlFor={`kb-question-${item.id}`} className="mb-1.5 block text-sm font-normal text-heading">{label}</label>
+                  <div className="flex items-start gap-2">
+                    <textarea
+                      id={`kb-question-${item.id}`}
+                      value={item.text}
+                      onChange={(e) => {
+                        const text = e.target.value
+                        setBoxes((list) => list.map((b) => (b.id === item.id ? { ...b, text } : b)))
+                      }}
+                      maxLength={MAX_QUESTION}
+                      rows={index === 0 ? 2 : 1}
+                      required={index === 0}
+                      aria-invalid={duplicate}
+                      aria-describedby={duplicate ? `kb-duplicate-${item.id}` : undefined}
+                      className={`${fieldClass} min-h-11 min-w-0 flex-1 resize-y aria-[invalid=true]:border-[#D64545]`}
+                    />
+                    {index > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setBoxes((list) => list.filter((b) => b.id !== item.id))}
+                        aria-label={`${t('admin.kb.removeVariant')} ${index}`}
+                        title={t('admin.kb.removeVariant')}
+                        className="inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-line bg-transparent text-heading hover:bg-tint"
+                      >
+                        <Icon name="close" size={18} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-1 flex justify-between gap-3 text-xs">
+                    <span id={`kb-duplicate-${item.id}`} role={duplicate ? 'alert' : undefined} className="text-[#8A1216] dark:text-[#FFB4B7]">
+                      {duplicate ? t('admin.kb.duplicateInForm') : ''}
+                    </span>
+                    <span>{item.text.length}/{MAX_QUESTION}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={addBox} disabled={!canAddBox} className={secondaryButton}>
+              <Icon name="plus" size={18} />
+              {t('admin.kb.addVariant')}
+            </button>
+            {!canAddBox && <span className="text-sm">{fillTemplate(t('admin.kb.variantLimit'), { n: MAX_VARIANTS })}</span>}
+          </div>
+        </fieldset>
         <div>
           <label htmlFor="kb-answer" className="mb-1.5 block text-sm font-normal text-heading">{t('admin.kb.answer')}</label>
           <textarea id="kb-answer" value={answer} onChange={(e) => setAnswer(e.target.value)} maxLength={MAX_ANSWER} rows={5} required className={`${fieldClass} resize-y`} />
           <div className="mt-1 text-right text-xs">{answer.length}/{MAX_ANSWER}</div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={busy !== null || !question.trim() || !answer.trim()} className={primaryButton}>
+          <button type="submit" disabled={busy !== null || !main.text.trim() || !answer.trim() || duplicates.size > 0} className={primaryButton}>
             <Icon name={editingId ? 'check' : 'plus'} size={18} />
             {t(busy === 'save' ? 'admin.kb.saving' : editingId ? 'admin.kb.saveEdit' : 'admin.kb.add')}
           </button>
@@ -393,11 +480,23 @@ export default function AdminKnowledge() {
           <li key={entry.id} className={`rounded-xl border bg-surface px-5 py-4 ${editingId === entry.id ? 'border-accent' : 'border-line'}`}>
             <div className="flex flex-wrap items-center gap-3">
               <StatusBadge state={entry.status} />
+              {entry.variants.length > 0 && (
+                <span className="rounded-full bg-tint px-2.5 py-0.5 text-xs font-semibold text-accent">
+                  {fillTemplate(t('admin.kb.variantCount'), { n: entry.variants.length + 1 })}
+                </span>
+              )}
               <span className="text-xs">
                 {entry.embedded_at ? `${t('admin.kb.embeddedAt')} ${formatDate(entry.embedded_at)}` : t('admin.kb.notEmbedded')}
               </span>
             </div>
             <p className="mb-1 mt-2.5 break-words text-[15px] font-semibold text-heading">{entry.question}</p>
+            {entry.variants.length > 0 && (
+              <ul aria-label={t('admin.kb.questions')} className="mb-2 mt-1 list-disc break-words pl-5 text-sm text-heading">
+                {entry.variants.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            )}
             <p className="m-0 whitespace-pre-wrap break-words text-[15px]">{entry.answer}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {entry.status === 'pending' && (
@@ -406,6 +505,15 @@ export default function AdminKnowledge() {
                   {busy === entry.id ? t('admin.kb.embedding') : t('admin.kb.embedOne')}
                 </button>
               )}
+              <button
+                type="button"
+                disabled={busy !== null || entry.variants.length >= MAX_VARIANTS}
+                onClick={() => startEdit(entry, true)}
+                className={smallButton}
+              >
+                <Icon name="plus" size={16} />
+                {t('admin.kb.addVariant')}
+              </button>
               <button type="button" disabled={busy !== null} onClick={() => startEdit(entry)} className={smallButton}>
                 <Icon name="pencil" size={16} />
                 {t('admin.kb.edit')}

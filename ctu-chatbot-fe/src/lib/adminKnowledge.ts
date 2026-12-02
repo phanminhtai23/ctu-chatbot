@@ -5,6 +5,8 @@ export type KnowledgeState = 'embedded' | 'pending'
 export type KnowledgeEntry = {
   id: string
   question: string
+  /** Các cách hỏi khác của cùng câu trả lời (mỗi cách hỏi có vector riêng) */
+  variants: string[]
   answer: string
   /** embedded = đã vào vector DB và chưa sửa; pending = chưa embedding hoặc đã sửa sau lần embedding gần nhất */
   status: KnowledgeState
@@ -19,6 +21,8 @@ export type KnowledgeStats = {
   pending: number
   /** Số vector thật sự trong ChromaDB (null = kho vector không dùng được) */
   vector_count: number | null
+  /** Số vector phải có: mỗi cách hỏi của các mục đã embedding là một vector */
+  expected_vectors: number
 }
 
 export type KnowledgeList = {
@@ -34,6 +38,7 @@ export type KnowledgeTest = { min_score: number; strong_score: number; hits: Kno
 
 export const MAX_QUESTION = 500
 export const MAX_ANSWER = 4000
+export const MAX_VARIANTS = 20
 
 export function listKnowledge(q = '', state: 'all' | KnowledgeState = 'all'): Promise<KnowledgeList> {
   const params = new URLSearchParams({ state, limit: '200' })
@@ -41,11 +46,11 @@ export function listKnowledge(q = '', state: 'all' | KnowledgeState = 'all'): Pr
   return apiFetch(`/api/v1/admin/knowledge?${params}`)
 }
 
-export const createEntry = (question: string, answer: string): Promise<KnowledgeEntry> =>
-  apiFetch('/api/v1/admin/knowledge', { method: 'POST', body: JSON.stringify({ question, answer }) })
+export const createEntry = (question: string, answer: string, variants: string[]): Promise<KnowledgeEntry> =>
+  apiFetch('/api/v1/admin/knowledge', { method: 'POST', body: JSON.stringify({ question, answer, variants }) })
 
-export const updateEntry = (id: string, question: string, answer: string): Promise<KnowledgeEntry> =>
-  apiFetch(`/api/v1/admin/knowledge/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ question, answer }) })
+export const updateEntry = (id: string, question: string, answer: string, variants: string[]): Promise<KnowledgeEntry> =>
+  apiFetch(`/api/v1/admin/knowledge/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ question, answer, variants }) })
 
 export const deleteEntry = (id: string): Promise<null> =>
   apiFetch(`/api/v1/admin/knowledge/${encodeURIComponent(id)}`, { method: 'DELETE' })

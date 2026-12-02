@@ -1,5 +1,6 @@
-import uuid
+import json
 import math
+import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -12,12 +13,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_admin
 from app.core.config import settings
 from app.db.session import get_db
-from app.models import KnowledgeEntry, User
+from app.models import KnowledgeEntry, KnowledgeVariant, User
 from app.services import knowledge as kb
 from app.services.chat import route_catalog
 from app.services.ingest.storage import atomic_write_text
 from app.services.rag.embeddings import EmbeddingError
-from app.services.rag.knowledge import KnowledgeStore
+from app.services.rag.knowledge import MAX_VARIANTS, KnowledgeStore
 
 router = APIRouter(prefix="/admin/knowledge", tags=["admin"], dependencies=[Depends(require_admin)])
 
@@ -36,9 +37,27 @@ def require_knowledge_store(store: KnowledgeStore | None = Depends(get_knowledge
     return store
 
 
+def clean_variants(values: list[str]) -> list[str]:
+    """Bỏ khoảng trắng và ô trống; báo lỗi nếu quá dài, quá nhiều hoặc tự trùng nhau."""
+    cleaned = [v.strip() for v in values if v.strip()]
+    if len(cleaned) > MAX_VARIANTS or any(len(v) > MAX_QUESTION for v in cleaned):
+        raise ValueError(f"at most {MAX_VARIANTS} variants of 1-{MAX_QUESTION} characters")
+    return cleaned
+
+
 class EntryIn(BaseModel):
     question: str
     answer: str
+    variants: list[str] = []
+
+    @field_validator("variants")
+    @classmethod
+    def _variants(cls, v: list[str]) -> list[str]:
+        return clean_variants(v)
+
+    @property
+    def keys(self) -> list[str]:
+        return [kb.question_key(q) for q in (self.question, *self.variants)]
 
     @field_validator("question", "answer")
     @classmethod
@@ -63,6 +82,12 @@ class EntryIn(BaseModel):
 class EntryPatch(BaseModel):
     question: str | None = None
     answer: str | None = None
+    variants: list[str] | None = None
+
+    @field_validator("variants")
+    @classmethod
+    def _variants(cls, v: list[str] | None) -> list[str] | None:
+        return clean_variants(v) if v is not None else v
 
     @field_validator("question", "answer")
     @classmethod
@@ -77,6 +102,7 @@ class KnowledgeSnapshot(BaseModel):
 
 class TransferEntry(EntryIn):
     vector: list[float] | None = None
+    variant_vectors: list[list[float] | None] = []
 
 
 class KnowledgeTransfer(BaseModel):
@@ -102,6 +128,7 @@ def _item(entry: KnowledgeEntry) -> dict:
     return {
         "id": str(entry.id),
         "question": entry.question,
+        "variants": [v.question for v in entry.variants],
         "answer": entry.answer,
         "status": kb.status_of(entry),
         "embedded_at": entry.embedded_at.isoformat() if entry.embedded_at else None,
@@ -112,12 +139,15 @@ def _item(entry: KnowledgeEntry) -> dict:
 
 def _stats(db: Session, store: KnowledgeStore | None) -> dict:
     entries = db.scalars(select(KnowledgeEntry)).all()
-    embedded = sum(1 for e in entries if kb.status_of(e) == "embedded")
+    ready = [e for e in entries if kb.status_of(e) == "embedded"]
+    embedded = len(ready)
     return {
         "total": len(entries),
         "embedded": embedded,
         "pending": len(entries) - embedded,
-        # Số vector thật sự trong ChromaDB; lệch với "embedded" nghĩa là kho vector bị mất/đổi (cần "Nhúng lại tất cả").
+        # Số vector phải có (mỗi cách hỏi một vector) và số thật trong ChromaDB; thiếu nghĩa là kho vector bị mất/đổi
+        # (cần "Nhúng lại tất cả").
+        "expected_vectors": sum(1 + len(e.variants) for e in ready),
         "vector_count": store.count() if store is not None else None,
     }
 
@@ -134,7 +164,7 @@ def list_entries(
     conditions = []
     if q.strip():
         like = f"%{q.strip().lower()}%"
-        conditions.append(or_(func.lower(KnowledgeEntry.question).like(like), func.lower(KnowledgeEntry.answer).like(like)))
+        conditions.append(or_(func.lower(KnowledgeEntry.question).like(like), func.lower(KnowledgeEntry.answer).like(like), KnowledgeEntry.variants.any(func.lower(KnowledgeVariant.question).like(like))))
     rows = db.scalars(select(KnowledgeEntry).where(*conditions).order_by(KnowledgeEntry.created_at.desc())).all()
     if state != "all":
         rows = [e for e in rows if kb.status_of(e) == state]
@@ -153,7 +183,10 @@ def list_entries(
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_entry(body: EntryIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
+    if len(set(body.keys)) != len(body.keys) or kb.keys_taken(db, body.keys):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="DUPLICATE_QUESTION")
     entry = KnowledgeEntry(question=body.question, answer=body.answer, question_key=kb.question_key(body.question), created_by=admin.id)
+    kb.set_variants(entry, body.variants)
     db.add(entry)
     try:
         db.commit()
@@ -165,24 +198,38 @@ def create_entry(body: EntryIn, admin: User = Depends(require_admin), db: Sessio
 
 
 @router.patch("/{entry_id}")
-def update_entry(entry_id: uuid.UUID, body: EntryPatch, db: Session = Depends(get_db)) -> dict:
+def update_entry(
+    entry_id: uuid.UUID,
+    body: EntryPatch,
+    db: Session = Depends(get_db),
+    store: KnowledgeStore | None = Depends(get_knowledge_store_optional),
+) -> dict:
     entry = db.get(KnowledgeEntry, entry_id)
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Entry not found")
     changes = body.model_dump(exclude_unset=True)
-    if not changes or any(v is None or not v for v in changes.values()):
+    variants = changes.pop("variants", None)
+    if (not changes and variants is None) or any(v is None or not v for v in changes.values()):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="EMPTY_FIELD")
     question = changes.get("question", entry.question)
     answer = changes.get("answer", entry.answer)
     if len(question) > MAX_QUESTION or len(answer) > MAX_ANSWER:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="TOO_LONG")
+    all_questions = [question, *(variants if variants is not None else [v.question for v in entry.variants])]
+    keys = [kb.question_key(q) for q in all_questions]
+    if len(set(keys)) != len(keys) or kb.keys_taken(db, keys, entry):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="DUPLICATE_QUESTION")
     entry.question, entry.answer, entry.question_key = question, answer, kb.question_key(question)
+    if variants is not None:
+        kb.set_variants(entry, variants)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, detail="DUPLICATE_QUESTION") from None
     db.refresh(entry)
+    if store is not None and variants is not None:
+        store.delete_entry(str(entry.id), keep={vector_id for vector_id, _q in kb.questions_of(entry)})  # bỏ cách hỏi đã gỡ ngay
     return _item(entry)
 
 
@@ -196,7 +243,7 @@ def delete_entry(
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Entry not found")
     if store is not None:
-        store.delete([str(entry.id)])  # gỡ khỏi vector DB để chatbot không còn trả lời theo mục này
+        store.delete_entry(str(entry.id))  # gỡ mọi cách hỏi khỏi vector DB để chatbot không còn trả lời theo mục này
     db.delete(entry)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -216,9 +263,13 @@ def export_snapshot(db: Session = Depends(get_db)) -> dict:
     if not route_catalog.editable():
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="KNOWLEDGE_EXPORT_UNAVAILABLE")
     rows = db.scalars(select(KnowledgeEntry).order_by(KnowledgeEntry.question_key))
-    snapshot = KnowledgeSnapshot(entries=[EntryIn(question=row.question, answer=row.answer) for row in rows])
+    snapshot = KnowledgeSnapshot(entries=[EntryIn(question=row.question, answer=row.answer, variants=[v.question for v in row.variants]) for row in rows])
+    data = snapshot.model_dump()
+    for item in data["entries"]:
+        if not item["variants"]:
+            del item["variants"]
     try:
-        atomic_write_text(kb.snapshot_path(), snapshot.model_dump_json(indent=2) + "\n")
+        atomic_write_text(kb.snapshot_path(), json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     except OSError:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="KNOWLEDGE_EXPORT_UNAVAILABLE") from None
     return {"count": len(snapshot.entries)}
@@ -227,10 +278,16 @@ def export_snapshot(db: Session = Depends(get_db)) -> dict:
 @router.get("/transfer")
 def export_transfer(db: Session = Depends(get_db), store: KnowledgeStore = Depends(require_knowledge_store)) -> dict:
     rows = list(db.scalars(select(KnowledgeEntry).order_by(KnowledgeEntry.question_key)))
-    vectors = store.vectors([str(row.id) for row in rows if kb.status_of(row) == "embedded"])
+    vectors = store.vectors([vid for row in rows if kb.status_of(row) == "embedded" for vid, _q in kb.questions_of(row)])
     return KnowledgeTransfer(
         model=settings.embedding_model, dimension=settings.embedding_dim,
-        entries=[TransferEntry(question=row.question, answer=row.answer, vector=vectors.get(str(row.id))) for row in rows],
+        entries=[
+            TransferEntry(
+                question=row.question, answer=row.answer, variants=[v.question for v in row.variants],
+                vector=vectors.get(str(row.id)), variant_vectors=[vectors.get(f"{row.id}:{v.id}") for v in row.variants],
+            )
+            for row in rows
+        ],
     ).model_dump()
 
 
@@ -242,12 +299,17 @@ def import_transfer(
     if body.model != settings.embedding_model or body.dimension != settings.embedding_dim:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="KNOWLEDGE_EMBEDDING_MISMATCH")
     keys = [kb.question_key(item.question) for item in body.entries]
-    if len(keys) != len(set(keys)) or any(
-        item.vector is not None and (len(item.vector) != body.dimension or not all(math.isfinite(v) for v in item.vector))
-        for item in body.entries
+    every_key = [key for item in body.entries for key in item.keys]
+    every_vector = [v for item in body.entries for v in (item.vector, *item.variant_vectors) if v is not None]
+    if (
+        len(every_key) != len(set(every_key))
+        or any(len(v) != body.dimension or not all(math.isfinite(x) for x in v) for v in every_vector)
+        or any(item.variant_vectors and len(item.variant_vectors) != len(item.variants) for item in body.entries)
     ):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="KNOWLEDGE_SNAPSHOT_INVALID")
     existing = {row.question_key: row for row in db.scalars(select(KnowledgeEntry))}
+    if any(kb.keys_taken(db, item.keys, existing.get(key)) for key, item in zip(keys, body.entries)):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="KNOWLEDGE_SYNC_CONFLICT")
     added = updated = embedded = 0
     for key, item in zip(keys, body.entries):
         row = existing.get(key)
@@ -256,19 +318,21 @@ def import_transfer(
             db.add(row)
             added += 1
         else:
-            updated += int((row.question, row.answer) != (item.question, item.answer))
+            updated += int((row.question, row.answer, [v.question for v in row.variants]) != (item.question, item.answer, item.variants))
             row.question, row.answer = item.question, item.answer
+        kb.set_variants(row, item.variants)
         row.embedded_hash = None
         row.embedded_at = None
         db.commit()
-        if item.vector is not None:
-            store.upsert_vector(str(row.id), row.question, row.answer, item.vector)
-            row.embedded_hash = kb.content_hash(row.question, row.answer)
+        store.delete_entry(str(row.id))
+        row_vectors = [item.vector, *(item.variant_vectors or [None] * len(item.variants))]
+        if all(vector is not None for vector in row_vectors):
+            for (vector_id, question), vector in zip(kb.questions_of(row), row_vectors):
+                store.upsert_vector(vector_id, question, row.answer, vector)
+            row.embedded_hash = kb.entry_hash(row)
             row.embedded_at = datetime.now(timezone.utc)
             db.commit()
             embedded += 1
-        else:
-            store.delete([str(row.id)])
     return {"added": added, "updated": updated, "embedded": embedded}
 
 
@@ -288,11 +352,14 @@ def sync_snapshot(
     except (OSError, ValidationError):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="KNOWLEDGE_SNAPSHOT_INVALID") from None
     incoming = {kb.question_key(item.question): item for item in snapshot.entries}
-    if len(incoming) != len(snapshot.entries):
+    every_key = [key for item in snapshot.entries for key in item.keys]
+    if len(every_key) != len(set(every_key)):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="KNOWLEDGE_SNAPSHOT_INVALID")
 
     added = updated = 0
     existing = {row.question_key: row for row in db.scalars(select(KnowledgeEntry))}
+    if any(kb.keys_taken(db, item.keys, existing.get(key)) for key, item in incoming.items()):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="KNOWLEDGE_SYNC_CONFLICT")
     synced = []
     for key, item in incoming.items():
         row = existing.get(key)
@@ -300,9 +367,14 @@ def sync_snapshot(
             row = KnowledgeEntry(question_key=key, question=item.question, answer=item.answer, created_by=admin.id)
             db.add(row)
             added += 1
-        elif (row.question, row.answer) != (item.question, item.answer):
+            kb.set_variants(row, item.variants)
+        else:
+            changed = (row.question, row.answer) != (item.question, item.answer)
             row.question, row.answer = item.question, item.answer
-            updated += 1
+            # Bản deploy chưa có cách hỏi khác (file cũ) thì giữ các cách hỏi đã thêm trên server.
+            if item.variants:
+                changed = kb.set_variants(row, item.variants) or changed
+            updated += int(changed)
         synced.append(row)
 
     # Lưu trước để các mục chờ có thể tiếp tục nhúng nếu API embedding lỗi giữa chừng.
@@ -312,7 +384,7 @@ def sync_snapshot(
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, detail="KNOWLEDGE_SYNC_CONFLICT") from None
     indexed_ids = store.ids()
-    pending = [row for row in synced if kb.status_of(row) == "pending" or str(row.id) not in indexed_ids]
+    pending = [row for row in synced if kb.status_of(row) == "pending" or any(vid not in indexed_ids for vid, _q in kb.questions_of(row))]
     return {"added": added, "updated": updated, **_embed(db, store, pending)}
 
 

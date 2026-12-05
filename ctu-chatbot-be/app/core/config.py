@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-3.5-flash-lite"
     decision_model: str = ""
     llm_timeout_seconds: float = 60
+    # Bộ lọc đầu vào (model phân loại) chậm quá thời gian này thì chuyển sang model trả lời để không giữ người dùng chờ.
+    decision_timeout_seconds: float = 6
+    # Gửi kèm tóm tắt suy nghĩ của Gemini (thought summaries) về giao diện để người dùng xem model đang làm gì.
+    llm_include_thoughts: bool = True
     chat_history_window: int = 30  # số tin nhắn gần nhất gửi cho LLM; toàn bộ lịch sử vẫn nằm trong checkpoint
 
     # Giới hạn chat theo từng user, MỘT biến duy nhất: "<số tin>/<khoảng thời gian>" với đơn vị s (giây), m (phút), h (giờ), d (ngày).

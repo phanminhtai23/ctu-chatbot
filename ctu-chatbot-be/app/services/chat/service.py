@@ -55,6 +55,7 @@ class ChatMessage:
     cached: bool = False  # chỉ có ở tin của bot: câu trả lời có sẵn của câu hỏi gợi ý (không gọi LLM)
     author_name: str | None = None  # chỉ có ở tin của người dùng khi người gửi KHÔNG phải chủ cuộc trò chuyện
     attachments: list[dict] = field(default_factory=list)  # chỉ có ở tin của người dùng: [{id, filename, content_type, size_bytes, url}]
+    trace: list[dict] = field(default_factory=list)  # chỉ có ở tin của bot: nhật ký suy luận (xem app.services.chat.trace)
 
 
 def to_chat_message(message: BaseMessage) -> ChatMessage | None:
@@ -79,6 +80,7 @@ def to_chat_message(message: BaseMessage) -> ChatMessage | None:
         cached=bool(extra.get("cached")) if role == "assistant" else False,
         author_name=extra.get("author_name") if role == "user" else None,
         attachments=list(extra.get("attachments") or []) if role == "user" else [],
+        trace=[step for step in extra.get("trace") or [] if isinstance(step, dict)] if role == "assistant" else [],
     )
 
 
@@ -209,7 +211,7 @@ def stream_turn(
     *,
     turn_started_at: float | None = None,
 ) -> Generator[dict, None, None]:
-    """Như run_turn nhưng trả từng sự kiện: user_message, rồi nhiều token, cuối cùng done.
+    """Như run_turn nhưng trả từng sự kiện: user_message, rồi nhiều step (bước suy luận) / token, cuối cùng done.
 
     Nếu LLM lỗi hoặc client ngắt kết nối giữa chừng, tin của người dùng bị gỡ khỏi lịch sử
     (không để lại tin "mồ côi" không có câu trả lời).
@@ -222,7 +224,11 @@ def stream_turn(
     stream = graph.stream({"messages": [human]}, config, stream_mode="custom")
     try:
         for chunk in stream:
-            token = chunk.get("token") if isinstance(chunk, dict) else None
+            if not isinstance(chunk, dict):
+                continue
+            if chunk.get("step"):
+                yield {"type": "step", "step": chunk["step"]}
+            token = chunk.get("token")
             if token:
                 yield {"type": "token", "text": token}
 

@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Generator
 from dataclasses import asdict
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -28,6 +29,7 @@ from app.schemas.conversation import (
 )
 from app.services import sharing
 from app.services.chat import smalltalk, suggested
+from app.services.chat.gatekeeper import BlockedMessage
 from app.services.chat.moderation import is_profane
 from app.services.chat.queue import QueueFull, QueueTimeout, Ticket, TurnQueue, UserBusy, conversation_guard, get_turn_queue
 from app.services.chat.service import cached_turn, delete_thread, get_history, run_turn, stream_cached_turn, stream_turn
@@ -271,6 +273,9 @@ def send_message(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, detail="SERVER_BUSY", headers={"Retry-After": str(exc.retry_after)}
         ) from None
+    except BlockedMessage as exc:
+        _record_abuse(db, user, User.profanity_count)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.code) from None
     except LLMNotConfigured:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="LLM_NOT_CONFIGURED") from None
     except LLMUnavailable as exc:
@@ -344,7 +349,9 @@ def stream_message(
     """Gửi tin và nhận câu trả lời dạng stream (Server-Sent Events).
 
     Sự kiện: (`queued` {position} nếu phải xếp hàng) → `start` {user_message} → nhiều `token` {text} → `done` {assistant_message, conversation}.
-    Lỗi giữa chừng: `error` {code, retry_after?} với code LLM_RATE_LIMITED | SERVER_BUSY | CONVERSATION_BUSY | LLM_NOT_CONFIGURED | LLM_ERROR | INTERNAL_ERROR.
+    Trong lúc trả lời còn có `step` {step}: một bước suy luận vừa bắt đầu hoặc vừa thay đổi (cùng `id` thì thay thế bước cũ).
+    Lỗi giữa chừng: `error` {code, retry_after?} với code LLM_RATE_LIMITED | SERVER_BUSY | CONVERSATION_BUSY | LLM_NOT_CONFIGURED | LLM_ERROR | INTERNAL_ERROR
+    | PROFANITY (bộ lọc đầu vào thấy lời lẽ thô tục).
     Kiểm tra quyền truy cập, nội dung và giới hạn tốc độ được làm TRƯỚC khi bắt đầu stream nên các lỗi đó
     vẫn là HTTP 404/403/422/429 bình thường. Người được chia sẻ quyền 'chat' cũng gửi tin vào đây.
     """
@@ -385,6 +392,8 @@ def stream_response(
                 kind = event["type"]
                 if kind == "user_message":
                     yield _sse("start", {"user_message": ChatMessageOut(**asdict(event["message"])).model_dump()})
+                elif kind == "step":
+                    yield _sse("step", {"step": event["step"]})
                 elif kind == "token":
                     yield _sse("token", {"text": event["text"]})
                 elif kind == "done":
@@ -402,6 +411,10 @@ def stream_response(
                     break
         except QueueTimeout as exc:
             terminal = _sse("error", {"code": "SERVER_BUSY", "retry_after": exc.retry_after})
+        except BlockedMessage as exc:
+            with sessionmaker() as session:
+                _record_abuse(session, SimpleNamespace(id=user_id), User.profanity_count)
+            terminal = _sse("error", {"code": exc.code})
         except LLMNotConfigured:
             terminal = _sse("error", {"code": "LLM_NOT_CONFIGURED"})
         except LLMUnavailable as exc:

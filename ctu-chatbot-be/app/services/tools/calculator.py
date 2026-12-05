@@ -198,3 +198,39 @@ def compare_numbers(a: str, b: str) -> str:
 
 
 CALCULATOR_TOOLS = [calculate, compare_numbers]
+
+
+def project_gpa_text(total_credits: str, earned_credits: str, current_gpa: str, target_gpa: str) -> str:
+    """Dự phóng ĐTBCTL toàn khóa (thang 4): mức tối đa, điểm cần đạt ở phần còn lại, mức tối thiểu nếu chỉ đạt D.
+
+    Chỉ làm toán trên bốn con số model đã đọc từ câu hỏi; không đọc câu chữ của người dùng.
+    """
+    try:
+        total, earned, gpa, target = (evaluate(str(x)) for x in (total_credits, earned_credits, current_gpa, target_gpa))
+    except CalculatorError as exc:
+        return f"LỖI: {exc}"
+    if total <= 0 or earned < 0 or earned > total:
+        return "LỖI: số tín chỉ không hợp lệ (cần 0 ≤ tín chỉ đã học ≤ tổng tín chỉ, tổng > 0)."
+    if not (0 <= gpa <= 4 and 0 <= target <= 4):
+        return "LỖI: ĐTBCTL và mục tiêu phải nằm trong thang 0 đến 4."
+    points = earned * gpa
+    remaining = total - earned
+    best = (points + remaining * 4) / total
+    worst = (points + remaining * 1) / total
+    best_r, worst_r, target_r = round_half_up(best, 2), round_half_up(worst, 2), round_half_up(target, 2)
+    lines = [
+        f"Điểm hiện có P = {format_number(earned, 0) if earned.denominator == 1 else format_number(earned)} × {format_number(gpa)} = {format_number(points)}",
+        f"Tín chỉ còn lại R = {format_number(total, 0)} − {format_number(earned, 0)} = {format_number(remaining, 0)}",
+        f"ĐTBCTL tối đa (phần còn lại toàn A) = (P + R × 4,0) / {format_number(total, 0)} = {format_number(best, 4)} → làm tròn {format_number(best)}",
+    ]
+    if remaining > 0:
+        need = (target * total - points) / remaining
+        lines.append(f"Điểm trung bình cần đạt ở {format_number(remaining, 0)} tín chỉ còn lại = ({format_number(target)} × {format_number(total, 0)} − P) / R = {format_number(need, 4)} → làm tròn {format_number(need)}")
+    lines.append(f"ĐTBCTL nếu phần còn lại chỉ đạt D (1,0) = {format_number(worst, 4)} → làm tròn {format_number(worst)}")
+    if worst_r >= target_r:
+        verdict = f"KẾT LUẬN: CHẮC CHẮN ĐẠT mốc {format_number(target)} (kể cả khi phần còn lại chỉ đạt D)."
+    elif best_r >= target_r:
+        verdict = f"KẾT LUẬN: CÓ THỂ đạt mốc {format_number(target)} (tối đa {format_number(best)} ≥ {format_number(target)})."
+    else:
+        verdict = f"KẾT LUẬN: KHÔNG THỂ đạt mốc {format_number(target)} chỉ bằng phần còn lại (tối đa {format_number(best)} < {format_number(target)})."
+    return verdict + "\n" + "\n".join(lines)

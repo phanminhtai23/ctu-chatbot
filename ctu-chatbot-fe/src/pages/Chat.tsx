@@ -29,6 +29,7 @@ import {
   listConversations,
   renameConversation,
   streamMessage,
+  upsertStep,
   type Access,
   type Conversation,
   type SourceRef,
@@ -234,6 +235,8 @@ export default function Chat() {
             },
             onToken: (piece) =>
               setMessages((list) => list.map((m) => (m.id === tempBotId ? { ...m, content: m.content + piece } : m))),
+            onStep: (step) =>
+              setMessages((list) => list.map((m) => (m.id === tempBotId ? { ...m, trace: upsertStep(m.trace, step) } : m))),
             onDone: ({ assistant_message, conversation }) => {
               setMessages((list) => list.map((m) => (m.id === tempBotId ? assistant_message : m)))
               if (conversation) {

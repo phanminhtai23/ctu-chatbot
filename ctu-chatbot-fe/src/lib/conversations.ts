@@ -38,6 +38,27 @@ export type MessageAttachment = {
   url: string
 }
 
+/**
+ * Một bước suy luận của bot (BE: app/services/chat/trace.py). Stream về theo sự kiện `step`; cùng `id` thì thay bước cũ.
+ * kind: analyze (phân tích câu hỏi) | knowledge (kiến thức bổ sung) | think (suy nghĩ) | tool (gọi công cụ) | answer (viết câu trả lời)
+ */
+export type TraceStep = {
+  id: string
+  kind: 'analyze' | 'knowledge' | 'think' | 'tool' | 'answer' | string
+  label: string
+  status: 'running' | 'done' | 'error' | string
+  ms: number | null
+  tool?: string
+  args?: Record<string, unknown>
+  result?: string | null
+  summary?: string | null
+  thought?: string
+}
+
+/** Thêm bước mới hoặc thay bước cùng `id` (bước đang chạy được cập nhật khi xong). */
+export const upsertStep = (steps: TraceStep[] = [], step: TraceStep): TraceStep[] =>
+  steps.some((s) => s.id === step.id) ? steps.map((s) => (s.id === step.id ? step : s)) : [...steps, step]
+
 export type ChatMessage = {
   id: string
   role: 'user' | 'assistant'
@@ -54,6 +75,8 @@ export type ChatMessage = {
   author_name?: string | null
   /** Tệp đính kèm (chỉ tin của người dùng) */
   attachments?: MessageAttachment[]
+  /** Nhật ký suy luận (chỉ tin của bot; tin cũ / câu trả lời có sẵn thì rỗng) */
+  trace?: TraceStep[]
 }
 
 export type Conversation = {
@@ -86,7 +109,7 @@ export const renameConversation = (id: string, title: string): Promise<Conversat
 export const deleteConversation = (id: string): Promise<null> =>
   apiFetch(`/api/v1/conversations/${id}`, { method: 'DELETE' })
 
-/** Lỗi trong lúc stream; `code` khớp với BE: LLM_RATE_LIMITED | SERVER_BUSY | LLM_NOT_CONFIGURED | LLM_ERROR | INTERNAL_ERROR | STREAM_INTERRUPTED */
+/** Lỗi trong lúc stream; `code` khớp với BE: LLM_RATE_LIMITED | SERVER_BUSY | LLM_NOT_CONFIGURED | LLM_ERROR | INTERNAL_ERROR | PROFANITY | STREAM_INTERRUPTED */
 export class ChatStreamError extends Error {
   code: string
   retryAfter?: number
@@ -104,6 +127,8 @@ export type StreamHandlers = {
   onQueued?: (position: number) => void
   onStart: (userMessage: ChatMessage) => void
   onToken: (text: string) => void
+  /** Một bước suy luận vừa bắt đầu hoặc vừa thay đổi */
+  onStep?: (step: TraceStep) => void
   onDone: (result: { assistant_message: ChatMessage; conversation: Conversation | null }) => void
 }
 
@@ -159,6 +184,7 @@ export async function streamTo(
     if (parsed.event === 'queued') handlers.onQueued?.(Number(data.position))
     else if (parsed.event === 'start') handlers.onStart(data.user_message as ChatMessage)
     else if (parsed.event === 'token') handlers.onToken(data.text as string)
+    else if (parsed.event === 'step') handlers.onStep?.(data.step as TraceStep)
     else if (parsed.event === 'done') {
       finished = true
       handlers.onDone(data as { assistant_message: ChatMessage; conversation: Conversation | null })

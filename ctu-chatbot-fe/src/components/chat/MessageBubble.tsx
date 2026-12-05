@@ -6,6 +6,7 @@ import { referenceKey, referenceSources, webSources, type ChatMessage, type Sour
 import { fillTemplate, formatBytes, formatSeconds } from '../../lib/format'
 import Icon, { type IconName } from '../Icon'
 import Markdown from './Markdown'
+import ReasoningPanel from './ReasoningPanel'
 
 export type UiMessage = ChatMessage & {
   /** Bot đang trả lời (tin tạm, nội dung tăng dần theo từng đoạn stream) */
@@ -22,43 +23,6 @@ type Props = {
   onOpenReference: (source: SourceRef) => void
   /** Điều đang mở trong cửa sổ tham chiếu (null nếu đang đóng) */
   activeSource: SourceRef | null
-}
-
-function WaitingClock() {
-  const { t } = useI18n()
-  const [startedAt] = useState(() => performance.now())
-  const [seconds, setSeconds] = useState(0)
-
-  useEffect(() => {
-    const interval = setInterval(() => setSeconds((performance.now() - startedAt) / 1000), 100)
-    return () => clearInterval(interval)
-  }, [startedAt])
-
-  return (
-    <span className="inline-flex items-center gap-1.5 tabular-nums" title={t('chat.waited')}>
-      <Icon name="clock" size={14} />
-      <span className="sr-only">{t('chat.waited')}: </span>
-      {formatSeconds(seconds)}
-    </span>
-  )
-}
-
-function ThinkingIndicator({ queuePosition }: { queuePosition?: number }) {
-  const { t } = useI18n()
-  return (
-    <span role="status" aria-atomic="true" className="inline-flex min-h-9 max-w-full items-center gap-3 py-2">
-      <span className="chat-thinking-dots" aria-hidden="true">
-        <span className="chat-thinking-dot" />
-        <span className="chat-thinking-dot" />
-        <span className="chat-thinking-dot" />
-      </span>
-      {queuePosition != null ? (
-        <span className="text-[13px] text-muted">{t('chat.queued')} {queuePosition}</span>
-      ) : (
-        <span className="sr-only">{t('chat.thinking')}</span>
-      )}
-    </span>
-  )
 }
 
 /** "Điều 34" trong câu trả lời -> "[Điều 34](#ref-34)" cho những Điều có tham chiếu, để bấm vào xem được ngay. */
@@ -241,20 +205,24 @@ export default function MessageBubble({ message, onReport, onOpenReference, acti
   return (
     <div className="chat-message relative flex w-full min-w-0 flex-col items-start">
       <div className="w-full min-w-0">
-        <div className="break-words text-[15px] leading-[1.7] text-heading">
-          <div className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-            {message.content ? (
+        {/* Timeline suy luận: lúc đang trả lời hiện bước đang chạy; trả lời xong thu lại thành "Xem chi tiết ⌄". */}
+        {(message.pending || (message.trace && message.trace.length > 0)) && (
+          <div className={message.pending ? 'mb-2' : 'mb-1'}>
+            <ReasoningPanel steps={message.trace ?? []} pending={Boolean(message.pending)} queuePosition={message.queuePosition} />
+          </div>
+        )}
+        {message.content && (
+          <div className="break-words text-[15px] leading-[1.7] text-heading">
+            <div className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
               <Markdown
                 onReference={sources.length > 0 ? openInline : undefined}
                 activeArticle={activeInline && referenceKey(activeInline) === activeKey ? activeInline.article : null}
               >
                 {content}
               </Markdown>
-            ) : message.pending ? (
-              <ThinkingIndicator queuePosition={message.queuePosition} />
-            ) : null}
+            </div>
           </div>
-        </div>
+        )}
 
         {!message.pending && sources.length > 0 && (
           <div className="mt-2 flex flex-col gap-1.5" aria-label={t('ref.label')}>
@@ -315,7 +283,6 @@ export default function MessageBubble({ message, onReport, onOpenReference, acti
         )}
 
         <div className="relative mt-1 flex flex-wrap items-center gap-0.5 text-[13px]">
-          {message.pending && !message.content && <WaitingClock />}
           {seconds != null && (
             <span className="mr-1 inline-flex items-center gap-1.5 tabular-nums" title={t('chat.waited')}>
               <Icon name="clock" size={14} />

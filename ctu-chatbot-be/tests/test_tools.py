@@ -308,8 +308,8 @@ def test_graph_uses_the_tool_loop_for_clients_that_support_tools_and_logs_calls(
     reply = result["messages"][-1]
     assert "2,1667" in reply.content
     assert reply.additional_kwargs["tools"][0]["name"] == "calculate"
-    assert "CÔNG CỤ" in str(llm.seen[0][0].content)  # prompt hệ thống dặn phải dùng công cụ
-    for diagnostic in ("Tuyến câu hỏi: regulation", "Thời gian chạy công cụ: tool=calculate", "Thời gian lượt chat (giây)"):
+    assert "`calculate`" in str(llm.seen[0][0].content)  # prompt hệ thống dặn phải dùng công cụ
+    for diagnostic in ("Thời gian chạy công cụ: tool=calculate", "Lượt chat xong: tổng="):
         assert (diagnostic in caplog.text) == (env == "dev")
 
 

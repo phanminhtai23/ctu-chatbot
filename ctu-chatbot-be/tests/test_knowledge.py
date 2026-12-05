@@ -11,11 +11,12 @@ from app.core.config import settings
 from app.main import app
 from app.services import knowledge as kb_service
 from app.services.chat import graph as graph_module
-from app.services.chat import scope
-from app.services.chat.graph import build_chat_graph, build_system_prompt
+from app.services.chat import gatekeeper
+from app.services.chat.graph import build_agent_prompt, build_chat_graph
 from app.services.rag.embeddings import CachedQueryEmbedder, EmbeddingError
 from app.services.rag.knowledge import KbHit, KnowledgeStore
 from app.services.rag.store import Hit, Retriever, VectorStore
+from tests.fakes import ScriptedAgent
 
 URL = "/api/v1/admin/knowledge"
 
@@ -409,7 +410,7 @@ class FakeRetriever:
     def __init__(self, kb_hits, hits=(ART,), kb_error=False):
         self.kb_hits, self.hits, self.kb_error = list(kb_hits), list(hits), kb_error
 
-    def retrieve(self, q):
+    def retrieve(self, q, collection=None):
         return self.hits
 
     def retrieve_knowledge(self, q):
@@ -418,68 +419,45 @@ class FakeRetriever:
         return self.kb_hits
 
 
-class RoutedLLM:
-    supports_tools = True
-
-    def __init__(self, route=scope.EXTERNAL):
-        self.route, self.systems = route, []
-
-    def stream(self, messages, tools=None):
-        system = messages[0].content if isinstance(messages[0], SystemMessage) else ""
-        if system.startswith("Phân loại"):
-            yield AIMessageChunk(content=self.route)
-            return
-        self.systems.append(system)
-        yield AIMessageChunk(content="Khu A có 400 phòng.")
-
-
-def _chat(llm, retriever, monkeypatch, web=True):
-    monkeypatch.setattr(settings, "web_search_enabled", web)
-    monkeypatch.setattr(graph_module, "build_gpa_report", lambda *_: "")
+def _chat(llm, retriever, monkeypatch):
+    monkeypatch.setattr(settings, "web_search_enabled", True)
     g = build_chat_graph(llm, InMemorySaver(), retriever)
     out = g.invoke({"messages": [HumanMessage(content="Ký túc xá khu A có bao nhiêu phòng?")]}, {"configurable": {"thread_id": "t"}})
     return out["messages"][-1]
 
 
-def test_matching_knowledge_goes_into_the_prompt_and_skips_the_web(monkeypatch):
-    monkeypatch.setattr(settings, "kb_strong_score", 0.72)
-    llm = RoutedLLM(route=scope.EXTERNAL)  # nếu phân loại thì sẽ ra "external"; khớp rõ kiến thức bổ sung thì không được phân loại
+def test_matching_knowledge_goes_into_the_agent_prompt_and_the_trace(monkeypatch):
+    llm = ScriptedAgent(answer="Khu A có 400 phòng.")
     reply = _chat(llm, FakeRetriever([KB_HIT]), monkeypatch)
-    assert reply.additional_kwargs["route"] == scope.REGULATION
-    assert "KIẾN THỨC BỔ SUNG" in llm.systems[0] and "Khu A có 400 phòng." in llm.systems[0]
+    assert reply.additional_kwargs["route"] == "agent"
+    assert "KIẾN THỨC BỔ SUNG do quản trị viên" in llm.systems[0] and "Khu A có 400 phòng." in llm.systems[0]
     assert "[Mục 1] Hỏi: Ký túc xá khu A có bao nhiêu phòng?" in llm.systems[0]
     assert reply.additional_kwargs["knowledge"] == [{"id": "e1", "question": KB_HIT.question, "score": 0.9}]
-
-
-def test_weak_knowledge_match_is_added_but_does_not_force_the_route(monkeypatch):
-    weak = KbHit("e2", "Câu gần giống", "đáp", 0.65)
-    llm = RoutedLLM(route=scope.REGULATION)
-    reply = _chat(llm, FakeRetriever([weak]), monkeypatch)
-    assert reply.additional_kwargs["route"] == scope.REGULATION  # do bộ phân loại chọn
-    assert "Câu gần giống" in llm.systems[0]
+    step = next(s for s in reply.additional_kwargs["trace"] if s["kind"] == "knowledge")
+    assert step["summary"] == "Khớp 1 mục" and KB_HIT.question in step["result"]
 
 
 def test_no_knowledge_means_the_prompt_is_unchanged(monkeypatch):
-    llm = RoutedLLM(route=scope.REGULATION)
+    llm = ScriptedAgent()
     reply = _chat(llm, FakeRetriever([]), monkeypatch)
-    assert "KIẾN THỨC BỔ SUNG" not in llm.systems[0] and reply.additional_kwargs["knowledge"] == []
+    assert "KIẾN THỨC BỔ SUNG do quản trị viên" not in llm.systems[0] and reply.additional_kwargs["knowledge"] == []
+    assert next(s for s in reply.additional_kwargs["trace"] if s["kind"] == "knowledge")["summary"] == "Không có mục nào khớp"
 
 
 def test_knowledge_lookup_failure_does_not_break_the_chat(monkeypatch):
-    llm = RoutedLLM(route=scope.REGULATION)
+    llm = ScriptedAgent(answer="Khu A có 400 phòng.")
     reply = _chat(llm, FakeRetriever([KB_HIT], kb_error=True), monkeypatch)
     assert reply.content == "Khu A có 400 phòng." and reply.additional_kwargs["knowledge"] == []
 
 
-def test_non_regulation_routes_do_not_get_the_knowledge(monkeypatch):
-    weak = KbHit("e2", "Câu gần giống", "đáp", 0.65)
-    llm = RoutedLLM(route=scope.OFFTOPIC)
-    reply = _chat(llm, FakeRetriever([weak]), monkeypatch)
-    assert reply.additional_kwargs["route"] == scope.OFFTOPIC
-    assert "Câu gần giống" not in llm.systems[0] and reply.additional_kwargs["knowledge"] == []
+def test_out_of_scope_messages_do_not_get_the_knowledge(monkeypatch):
+    llm = ScriptedAgent(category=gatekeeper.OFFTOPIC)
+    reply = _chat(llm, FakeRetriever([KB_HIT]), monkeypatch)
+    assert reply.additional_kwargs["route"] == gatekeeper.OFFTOPIC
+    assert llm.systems == [] and reply.additional_kwargs["knowledge"] == []
 
 
-def test_build_system_prompt_lists_every_entry():
-    prompt = build_system_prompt([ART], "", [KB_HIT, KbHit("e3", "Câu 3", "Đáp 3", 0.7)])
+def test_agent_prompt_lists_every_entry():
+    prompt = build_agent_prompt([], [KB_HIT, KbHit("e3", "Câu 3", "Đáp 3", 0.7)])
     assert prompt.index("[Mục 1]") < prompt.index("[Mục 2]") and "Đáp: Đáp 3" in prompt
-    assert "KIẾN THỨC BỔ SUNG" not in build_system_prompt([ART])
+    assert "KIẾN THỨC BỔ SUNG do quản trị viên" not in build_agent_prompt([])

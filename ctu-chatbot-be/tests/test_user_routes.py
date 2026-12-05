@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.services.chat import graph as graph_module
 from app.services.chat.graph import build_chat_graph
 from app.services.rag.store import Hit
+from tests.fakes import ScriptedAgent
 
 HIT = Hit(article=14, title="Cảnh báo học tập", chapter="", text="Điều 14. Cảnh báo học tập ...", score=0.5)
 
@@ -17,46 +18,28 @@ class Retriever:
         return [HIT]
 
 
-class Spy:
-    supports_tools = False
-
-    def __init__(self):
-        self.classify_prompts: list[str] = []
-
-    def stream(self, messages, tools=None):
-        system = messages[0].content if isinstance(messages[0], SystemMessage) else ""
-        if system.startswith("Phân loại"):
-            self.classify_prompts.append(system)
-            yield AIMessageChunk(content="regulation")
-            return
-        yield AIMessageChunk(content="Trả lời.")
-
-
 def _ask(monkeypatch, allowed):
     monkeypatch.setattr(settings, "web_search_enabled", True)
-    monkeypatch.setattr(graph_module, "build_gpa_report", lambda *_: "")
-    llm = Spy()
+    llm = ScriptedAgent()
     graph = build_chat_graph(llm, InMemorySaver(), Retriever())
     configurable = {"thread_id": "t", **({"allowed_routes": allowed} if allowed else {})}
     graph.invoke({"messages": [HumanMessage(content="Học phí một tín chỉ năm nay là bao nhiêu?")]}, {"configurable": configurable})
-    return llm.classify_prompts[0]
+    return llm.systems[0], llm.tool_names[0]
 
 
-def test_default_offers_every_route(monkeypatch):
-    prompt = _ask(monkeypatch, None)
-    assert "- regulation:" in prompt and "- external:" in prompt
+def test_default_offers_every_document_and_the_web(monkeypatch):
+    prompt, tools = _ask(monkeypatch, None)
+    assert '- id "regulation"' in prompt and "web_search" in tools
 
 
-def test_chosen_routes_hide_the_others_but_keep_smalltalk_and_offtopic(monkeypatch):
-    prompt = _ask(monkeypatch, ["regulation"])
-    assert "- regulation:" in prompt
-    assert "- external:" not in prompt
-    assert "- smalltalk:" in prompt and "- offtopic:" in prompt
+def test_chosen_routes_hide_the_others(monkeypatch):
+    prompt, tools = _ask(monkeypatch, ["regulation"])
+    assert '- id "regulation"' in prompt and "web_search" not in tools
 
 
 def test_stale_selection_falls_back_to_all_routes(monkeypatch):
-    prompt = _ask(monkeypatch, ["da-bi-xoa"])
-    assert "- regulation:" in prompt and "- external:" in prompt
+    prompt, tools = _ask(monkeypatch, ["da-bi-xoa"])
+    assert '- id "regulation"' in prompt and "web_search" in tools
 
 
 def test_user_can_save_and_clear_route_choice(client, auth_headers):

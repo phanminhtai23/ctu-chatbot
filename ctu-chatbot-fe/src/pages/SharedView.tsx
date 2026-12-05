@@ -13,7 +13,7 @@ import PrefToggles from '../components/PrefToggles'
 import useChatViewport from '../hooks/useChatViewport'
 import { useI18n } from '../i18n'
 import { ApiError } from '../lib/api'
-import { streamTo, type SourceRef } from '../lib/conversations'
+import { streamTo, upsertStep, type SourceRef } from '../lib/conversations'
 import { classifyChatError, type ChatErrorInfo } from '../lib/chatErrors'
 import { getSharedLink, sharedLinkStreamPath, type SharedLinkView } from '../lib/shares'
 
@@ -119,6 +119,7 @@ export default function SharedView() {
             setMessages((list) => list.map((m) => (m.id === previous ? saved : m.id === tempBotId ? { ...m, queuePosition: undefined } : m)))
           },
           onToken: (piece) => setMessages((list) => list.map((m) => (m.id === tempBotId ? { ...m, content: m.content + piece } : m))),
+          onStep: (step) => setMessages((list) => list.map((m) => (m.id === tempBotId ? { ...m, trace: upsertStep(m.trace, step) } : m))),
           onDone: ({ assistant_message }) => {
             setMessages((list) => list.map((m) => (m.id === tempBotId ? assistant_message : m)))
           },

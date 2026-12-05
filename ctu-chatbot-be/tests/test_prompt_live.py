@@ -82,7 +82,7 @@ def chat(graph):
 
 def test_reported_conversation_gives_only_the_highest_rank_and_minimum_credits(chat):
     first, _ = chat("Tôi muốn tính điểm tbctl để coi loại tốt nghiệp")
-    assert first.additional_kwargs["route"] == "regulation" and "?" in first.content
+    assert first.additional_kwargs["route"] == "agent" and "?" in first.content
     reply, answer = chat(FACTS)
     assert "tối đa là 3,58" in answer and "loại giỏi" in answer, answer
     assert "| C+ | 7 | 10 | 20 |" in reply.content and "| D | 24 | 29 | 36 |" in reply.content, reply.content
@@ -139,13 +139,16 @@ def test_topic_change_after_a_projection_does_not_repeat_it(chat, follow_ups):
 
 def test_dormitory_document_is_not_mixed_with_the_academic_regulation(chat):
     reply, answer = chat("Ký túc xá có cho nấu ăn trong phòng không?", routes=[DORM])
-    assert reply.additional_kwargs["route"] == DORM, reply.content
+    assert reply.additional_kwargs["route"] == "agent", reply.content
+    searched = {(s.get("args") or {}).get("document") for s in reply.additional_kwargs["trace"] if s.get("tool") == "search_documents"}
+    assert searched - {"", None} <= {DORM}, searched
     assert "nấu" in answer, answer
     assert "3266" not in answer and "đtbctl" not in answer, answer
 
 
 def test_assistant_introduces_the_enabled_sources(chat):
     reply, answer = chat("Bạn hỗ trợ được những tài liệu nào vậy, kể ra cho mình với?")
-    assert reply.additional_kwargs["route"] == "smalltalk", reply.content
-    assert "ký túc xá" in answer and "quy chế" in answer, answer
+    # Gatekeeper có thể xếp vào smalltalk (câu trả lời cố định) hoặc để Agent liệt kê tài liệu đang bật.
+    assert reply.additional_kwargs["route"] in {"smalltalk", "agent"}, reply.content
+    assert "quy chế" in answer, answer
     assert "liên thông" not in answer, answer  # tuyến đang tắt

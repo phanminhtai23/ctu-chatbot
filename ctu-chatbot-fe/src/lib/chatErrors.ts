@@ -28,6 +28,11 @@ export function classifyChatError(err: unknown, t: T): ChatErrorInfo {
         return { kind: 'error', message: t('chat.errNotConfigured') }
       case 'STREAM_INTERRUPTED':
         return { kind: 'error', message: t('chat.errInterrupted') }
+      case 'PROFANITY': {
+        // Bộ lọc đầu vào (LLM) nhận ra lời lẽ thô tục sau khi stream đã bắt đầu: cùng hộp thoại cảnh báo như HTTP 422.
+        const warning = nextWarning()
+        return { kind: 'warning', title: warning.title, message: warning.message }
+      }
       default:
         return { kind: 'error', message: t('chat.errLlm') }
     }

@@ -628,3 +628,41 @@
   0%, 100% { transform: translateY(0); opacity: 0.45; }
   50% { transform: translateY(-3px); opacity: 1; }
 }
+
+/* Tên bước suy luận đang chạy: chữ màu muted có một vệt sáng lướt qua (giống các chatbot đang suy luận). */
+.chat-shimmer {
+  --shimmer-glint: #b9d4f5;
+  color: var(--muted);
+  background: linear-gradient(100deg, var(--muted) 0%, var(--muted) 40%, var(--shimmer-glint) 50%, var(--muted) 60%, var(--muted) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: chat-shimmer 1.8s linear infinite;
+}
+
+.dark .chat-shimmer {
+  --shimmer-glint: #ffffff;
+}
+
+@keyframes chat-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-shimmer {
+    animation-duration: 3.6s;
+  }
+}
+
+/* Đường nối giữa các bước của timeline suy luận. */
+.chat-reason-line {
+  position: absolute;
+  top: 30px;
+  bottom: -6px;
+  left: 15px;
+  width: 1.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+}

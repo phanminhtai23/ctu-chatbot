@@ -72,6 +72,7 @@ def stream_with_tools(
     tools: Sequence = CALCULATOR_TOOLS,
     max_rounds: int = MAX_TOOL_ROUNDS,
     tool_log: list | None = None,
+    trace=None,
 ) -> Iterator[AIMessageChunk]:
     """Giới hạn lượt công cụ và tổng hợp một lần nếu model chưa có câu trả lời."""
     by_name = {t.name: t for t in tools}
@@ -81,7 +82,11 @@ def stream_with_tools(
     def run_tool(name: str, args: dict) -> str:
         key = (name, json.dumps(args, sort_keys=True))
         if key not in results:
-            results[key] = {"name": name, "args": args, "result": _run_tool(by_name, name, args)}
+            step = trace.tool_start(name, args) if trace is not None else None
+            result = _run_tool(by_name, name, args)
+            if step is not None:
+                trace.tool_end(step, result)
+            results[key] = {"name": name, "args": args, "result": result}
             if tool_log is not None:
                 tool_log.append(results[key])
         return results[key]["result"]
@@ -117,8 +122,8 @@ def stream_with_tools(
                 aggregate = chunk if aggregate is None else aggregate + chunk
                 text = message_text(chunk)
                 has_text = has_text or bool(text.strip())
-                if text:
-                    yield chunk
+                if text or (chunk.additional_kwargs or {}).get("thought"):
+                    yield chunk  # chữ của câu trả lời, hoặc tóm tắt suy nghĩ (đồ thị ghi vào trace)
         calls = list(getattr(aggregate, "tool_calls", None) or [])
         if not calls:
             if has_text or not results:

@@ -1,6 +1,6 @@
 # Feature: chatbot-academic-qa
 
-- **Status:** in-progress (FE + BE + DB: hội thoại, streaming, LangGraph, Gemini, checkpoint Postgres xong; RAG theo Điều, rate limit 10 tin/5 phút, tham chiếu bấm để xem PDF tô sáng xong; CHƯA có upload ảnh/PDF)
+- **Status:** in-progress (2026-12-06: Agent CTU + gatekeeper LLM + timeline suy luận xong; FE + BE + DB: hội thoại, streaming, LangGraph, Gemini, checkpoint Postgres xong; RAG theo Điều, rate limit 10 tin/5 phút, tham chiếu bấm để xem PDF tô sáng xong; CHƯA có upload ảnh/PDF)
 - **Scope:** FE, BE, DB
 
 ## What
@@ -47,6 +47,19 @@ Chatbot chính: user hỏi về quy chế công tác học vụ (tính điểm, 
 - Phụ thuộc vào `admin-document-vectorization` / `admin-document-upload` để có vector DB chứa nội dung quy chế.
 - Rate limit: chưa định nghĩa con số cụ thể — cần quyết định trước khi code.
 - "Info referral": cần định nghĩa rõ format trả về (trích đoạn quy chế, số điều/khoản...).
+
+### 2026-12-06: Agent CTU + timeline suy luận trên UI
+
+Thiết kế lại luồng chat (quyết định đã chốt với user, xem memory `agent-redesign-reasoning-ui`):
+
+- **B0 (giữ nguyên, bằng code):** quyền, attachment, rate limit, hàng đợi, lỗi server; FE vẫn hiện hộp thoại cho giới hạn / chửi thề / lỗi server. Bộ lọc regex `moderation.is_profane` và chào hỏi khớp nguyên văn (`_pre_screen`) VẪN GIỮ để chặn rẻ trước khi tốn lượt LLM (mặc định mình chọn; user có thể yêu cầu bỏ).
+- **B1 gatekeeper** (`app/services/chat/gatekeeper.py`): LLM (Decisions API, lỗi thì thử model trả lời, vẫn lỗi → in_scope) đọc tối đa 3 tin người dùng gần nhất + đuôi tin bot và xếp tin mới nhất vào `in_scope / smalltalk / offtopic / prompt_injection / profanity`. smalltalk/offtopic/injection → câu trả lời cố định ngẫu nhiên; injection ghi log `PROMPT_INJECTION text=...` để thu thập thêm `INJECTION_SIGNALS`; profanity → `BlockedMessage` → sự kiện lỗi `PROFANITY` (stream) / 422 (thường), cộng `profanity_count`. Tin có attachment bỏ qua gatekeeper.
+- **B2 Agent CTU** (`graph.py` + `prompts.build_agent_prompt` + `app/services/tools/agent_tools.py`): một model Gemini với lịch sử làm bộ nhớ, kiến thức bổ sung khớp (tra song song lúc gatekeeper chạy), danh sách mô tả ngắn các tài liệu đang bật và công cụ thuần hàm Python: `search_documents(query, document, purpose)` (trống = tìm mọi tài liệu, tối đa 4 lần), `calculate`, `compare_numbers`, `project_gpa` (dự phóng ĐTBCTL: model đọc 4 con số từ câu hỏi, code tính tối đa / cần đạt / mức nếu chỉ đạt D và kết luận, vì flash-lite hay tự bịa mức tối đa khi tính nhẩm), `web_search`. Thứ tự quyết định nằm trong `AGENT_RULES`: đủ căn cứ từ lịch sử + kiến thức + tính toán thì trả lời → đọc mô tả tài liệu chọn đúng tài liệu → tra cứu → tính → trả lời → không có thì tìm web. Không có code đọc câu chữ để định tuyến/trả lời; đã xoá router cũ (`scope.classify`, `regulation_search`, gpa_assist/gpa_projection/grades/rules).
+- **Trace** (`app/services/chat/trace.py`): mỗi bước `{id, kind: analyze|knowledge|think|tool|answer, label, status, ms, summary, tool, args, result, thought}` stream qua SSE `step` và lưu trong `additional_kwargs.trace` của tin bot (`ChatMessageOut.trace`). Nhãn bước công cụ = `purpose` model tự ghi, thiếu thì tên mặc định; summary do code tạo. Log tham số công cụ chỉ khi `ENV=dev`.
+- **Thought summaries:** bật `include_thoughts` (`LLM_INCLUDE_THOUGHTS`) nhưng `gemini-3.5-flash-lite` KHÔNG trả thought nào ở mọi mức budget (đã thử) → bước `think` chỉ xuất hiện nếu đổi sang model có thinking; timeline hiện dựa vào nhãn `purpose`.
+- **FE** (`components/chat/ReasoningPanel.tsx`): khi đang trả lời, header hiện `thời gian · tên bước đang chạy…` (chữ shimmer `.chat-shimmer`), vị trí hàng đợi hoặc 3 chấm; xong thì thu thành dòng nhỏ "Xem chi tiết ⌄" / "Thu gọn ⌃", bấm cả dòng để mở timeline. Mỗi bước có icon, thời gian, tóm tắt; bấm bước công cụ để xem tool, tham số JSON, kết quả. Thay `WaitingClock`/`ThinkingIndicator` cũ. Cũng áp dụng cho trang chia sẻ.
+- **Test:** offline `tests/test_agent_graph.py` (gatekeeper, công cụ, trace, stream step, web, chọn tuyến, tìm mọi tài liệu...) + cập nhật các test cũ. Live (chỉ chạy local, `CTU_RUN_LIVE_AGENT=1 pytest -m live tests/test_agent_live.py -s`): 21 ca đơn giản + phức tạp (KTX, web học phí, GPA xuất sắc/không thể, nhiều lượt, 15 môn điều kiện, ĐTBCHK, cảnh báo học tập, giảm hạng 5%, học bổng, tiếng Anh), kiểm tra tuyến, công cụ bắt buộc, tài liệu được tra, nội dung câu trả lời và bước đầu tiên < 2,5 s. Bộ live tự lấy lại cấu hình thật (conftest đặt catalog tạm + tắt web cho test offline); `CTU_LIVE_PAUSE`, `CTU_LIVE_RETRIES` để giãn khi proxy hết key.
+- **Kết quả live 2026-12-06 (flash-lite):** bước đầu tiên hiện sau 0,0-0,1 s; phân tích ~0,6 s; câu đơn giản có chữ đầu sau 3-5 s, câu nhiều công cụ 5-11 s. Đạt: điểm D, tín chỉ tối đa, thời gian học tối đa, KTX giờ giấc + nấu ăn (chọn đúng tài liệu nội quy KTX), chào hỏi, 2 câu lạc đề, 2 câu prompt injection, chửi thề, học phí (gọi `web_search`). Trước khi có `project_gpa`, ca 50/151/3,2 và 90/130/3,1 bị model tự bịa mức tối đa (3,51; 3,53) → đã thêm công cụ. Proxy hay hết key (429) trong lúc chạy nên nhiều ca phức tạp phải chạy lại khi có quota; Decisions API hết key thì gatekeeper chuyển sang model trả lời sau tối đa `DECISION_TIMEOUT_SECONDS` (mặc định 6 s).
 
 ## Đã làm (BE + DB) — 2026-10-04
 

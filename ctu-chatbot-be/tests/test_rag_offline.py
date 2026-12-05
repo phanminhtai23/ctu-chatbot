@@ -12,11 +12,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app import main
 from app.core.config import settings
 from app.services.chat import route_catalog
-from app.services.chat.graph import SYSTEM_PROMPT, build_chat_graph, build_system_prompt
+from app.services.chat.graph import SYSTEM_PROMPT, build_agent_prompt, build_chat_graph
 from app.services.ingest import storage
 from app.services.rag.chunker import split_into_articles
 from app.services.rag.store import Retriever, VectorStore, default_chroma_path, default_source_path, ensure_index
-from tests.fakes import FakeLLM
+from tests.fakes import FakeLLM, ScriptedAgent
 from tests.rag_cases import ARTICLE_CASES, FORMULA_CASES
 
 SOURCE = default_source_path()
@@ -218,7 +218,9 @@ def test_unknown_article_number_is_ignored(store):
     assert len(hits) == 3 and not any(h.explicit for h in hits)
 
 
-# ---- đồ thị chat + RAG ----
+# ---- đồ thị chat + công cụ tra cứu tài liệu ----
+
+SEARCH_14 = [[{"name": "search_documents", "args": {"query": "Điều 14 tối đa bao nhiêu tín chỉ", "document": "regulation"}}]]
 
 
 def _ask(graph, text, thread=None):
@@ -226,58 +228,46 @@ def _ask(graph, text, thread=None):
     return graph.invoke({"messages": [HumanMessage(content=text)]}, config)
 
 
-def test_graph_puts_retrieved_articles_into_system_prompt(store):
-    llm = FakeLLM()
+def test_search_tool_returns_real_articles_and_the_answer_cites_them(store, monkeypatch):
+    monkeypatch.setattr(route_catalog, "load_config", lambda: route_catalog.DEFAULT_CONFIG)
+    llm = ScriptedAgent(rounds=SEARCH_14, answer="Theo Điều 14, tối đa 20 TC. {results}")
     graph = build_chat_graph(llm, InMemorySaver(), Retriever(store, top_k=2))
     result = _ask(graph, "Theo Điều 14, tối đa bao nhiêu tín chỉ?")
 
-    system = llm.calls[0][0]
-    assert isinstance(system, SystemMessage)
-    assert "NGỮ CẢNH" in system.content
-    assert "Sinh viên được đăng ký tối đa 20 TC/HK" in system.content
-    sources = result["messages"][-1].additional_kwargs["sources"]
-    assert sources[0]["article"] == 14
+    reply = result["messages"][-1]
+    assert "Sinh viên được đăng ký tối đa 20 TC/HK" in reply.content  # nguyên văn Điều 14 từ công cụ
+    assert reply.additional_kwargs["sources"][0]["article"] == 14
+    assert 14 in [r["article"] for r in reply.additional_kwargs["retrieved"]]
 
 
-def test_follow_up_question_is_searched_together_with_previous_question(store):
-    llm = FakeLLM()
-    graph = build_chat_graph(llm, InMemorySaver(), Retriever(store, top_k=1))
-    thread = str(uuid.uuid4())
-    _ask(graph, "Điều 24 nói về điều gì?", thread)
-    _ask(graph, "Còn xếp loại thì sao?", thread)  # câu thứ hai không nhắc Điều 24
-
-    second_system = llm.calls[1][0].content
-    assert "Điều 24." in second_system
-
-
-def test_graph_works_without_retriever_and_says_no_context():
+def test_graph_works_without_retriever_and_without_tools():
     llm = FakeLLM()
     graph = build_chat_graph(llm, InMemorySaver())
     result = _ask(graph, "Xin chào")
-    assert "Không tìm thấy Điều nào liên quan" in llm.calls[0][0].content
+    assert "(không có tài liệu nào đang bật)" in llm.calls[0][0].content
     assert result["messages"][-1].additional_kwargs["sources"] == []
 
 
-def test_retrieval_failure_does_not_break_the_chat():
+def test_retrieval_failure_is_reported_to_the_model_without_breaking_the_chat(monkeypatch):
     class BrokenRetriever:
-        def retrieve(self, question):
+        def retrieve(self, question, collection=None):
             raise RuntimeError("embedding 429")
 
-    llm = FakeLLM()
-    graph = build_chat_graph(llm, InMemorySaver(), BrokenRetriever())
-    result = _ask(graph, "Xin chào")
-    assert result["messages"][-1].content.startswith("trả lời #1")
+    monkeypatch.setattr(route_catalog, "load_config", lambda: route_catalog.DEFAULT_CONFIG)
+    graph = build_chat_graph(ScriptedAgent(rounds=SEARCH_14, answer="{results}"), InMemorySaver(), BrokenRetriever())
+    result = _ask(graph, "Điều 14?")
+    assert result["messages"][-1].content == "LỖI: chưa tra cứu được tài liệu lúc này."
 
 
 # ---- prompt ----
 
 
 def test_system_prompt_asks_for_cute_easy_answers_and_plain_formulas():
-    prompt = build_system_prompt([])
+    prompt = build_agent_prompt([])
     for needle in ("dễ thương", "dễ hiểu", "emoji", "KHÔNG dùng LaTeX", "tính từng bước", "KHÔNG bịa"):
         assert needle in prompt
     assert "Always reply in English" in prompt  # luật ngôn ngữ cũ vẫn còn
-    assert "\x0c" not in SYSTEM_PROMPT  # \f trong chuỗi thường là lỗi escape (\frac)
+    assert "" not in SYSTEM_PROMPT  #  trong chuỗi thường là lỗi escape (rac)
 
 
 # ---- bộ câu hỏi ----
@@ -312,11 +302,13 @@ def test_cited_sources_is_empty_when_answer_cites_nothing(store):
     assert cited_sources("Mình chưa thấy quy định này nhé.", Retriever(store).retrieve("học phí")) == []
 
 
-def test_message_api_returns_sources_for_the_assistant_reply(client, auth_headers, store):
+def test_message_api_returns_sources_for_the_assistant_reply(client, auth_headers, store, monkeypatch):
     from app.api.deps import get_chat_graph
     from app.main import app
 
-    graph = build_chat_graph(FakeLLM(), InMemorySaver(), Retriever(store, top_k=3))
+    monkeypatch.setattr(route_catalog, "load_config", lambda: route_catalog.DEFAULT_CONFIG)
+    llm = ScriptedAgent(rounds=SEARCH_14, answer="Theo Điều 14, tối đa 20 TC.")
+    graph = build_chat_graph(llm, InMemorySaver(), Retriever(store, top_k=3))
     app.dependency_overrides[get_chat_graph] = lambda: graph
 
     conv_id = client.post("/api/v1/conversations", headers=auth_headers).json()["id"]

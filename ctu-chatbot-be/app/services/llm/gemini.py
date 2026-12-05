@@ -146,9 +146,9 @@ class GeminiClient:
         if not settings.decision_model:
             return None
         if settings.decision_model.removeprefix("models/") == "gemini-decision-1":
-            return DecisionClient(settings.proxy_llm_key, settings.decision_model, settings.llm_timeout_seconds)
+            return DecisionClient(settings.proxy_llm_key, settings.decision_model, settings.decision_timeout_seconds)
         return cls(
-            settings.proxy_llm_key, settings.decision_model, settings.llm_timeout_seconds,
+            settings.proxy_llm_key, settings.decision_model, settings.decision_timeout_seconds,
             proxy_url("gemini/decision"), temperature=None,
         )
 
@@ -178,6 +178,11 @@ class GeminiClient:
         config = request["config"]
         config.tools = list(functions)
         config.automatic_function_calling = types.AutomaticFunctionCallingConfig(maximum_remote_calls=max_remote_calls)
+        if settings.llm_include_thoughts:
+            # Tóm tắt suy nghĩ (part.thought) được trả riêng, không lẫn vào câu trả lời.
+            thinking = config.thinking_config or types.ThinkingConfig()
+            thinking.include_thoughts = True
+            config.thinking_config = thinking
         config.http_options = types.HttpOptions(timeout=int(self._timeout * 1000),
                                                 retry_options=types.HttpRetryOptions(attempts=1))
         chat = client.client.chats.create(model=request["model"], history=contents[:-1], config=config)
@@ -196,6 +201,9 @@ class GeminiClient:
                     for chunk in iter(lambda: call(lambda: next(chunks, None)), None):
                         content = chunk.candidates[0].content if chunk.candidates else None
                         if content:
+                            thought = "".join(part.text for part in content.parts or [] if part.text and part.thought)
+                            if thought:
+                                yield AIMessageChunk(content="", additional_kwargs={"thought": thought})
                             text = "".join(part.text for part in content.parts or [] if part.text and not part.thought)
                             if text:
                                 yield AIMessageChunk(content=text)

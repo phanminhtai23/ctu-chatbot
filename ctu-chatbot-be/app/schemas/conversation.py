@@ -48,6 +48,8 @@ class ChatMessageOut(BaseModel):
     cached: bool = False  # câu trả lời có sẵn của câu hỏi gợi ý (không gọi LLM)
     author_name: str | None = None  # tin của người dùng do người khác gửi trong cuộc trò chuyện được chia sẻ
     attachments: list[AttachmentOut] = Field(default_factory=list)  # tệp đính kèm (chỉ tin của người dùng)
+    # Nhật ký suy luận (chỉ tin của bot): các bước phân tích / tra cứu / gọi công cụ / viết câu trả lời.
+    trace: list[dict] = Field(default_factory=list)
 
 
 class ConversationDetail(ConversationOut):

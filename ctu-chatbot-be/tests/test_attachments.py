@@ -11,7 +11,7 @@ from app.main import app
 from app.schemas.conversation import DEFAULT_ATTACHMENT_PROMPT
 from app.services import rate_limit
 from app.services.chat import attachments as att
-from app.services.chat.graph import ATTACHMENT_INTRO, build_system_prompt
+from app.services.chat.graph import ATTACHMENT_INTRO, build_agent_prompt
 from app.services.rate_limit import MultiWindowLimiter, parse_rate_limits
 from app.services.storage import get_storage
 from tests.test_user_files import FakeStorage
@@ -168,8 +168,8 @@ def test_unreadable_files_are_reported_to_the_llm():
 
 
 def test_system_prompt_mentions_attachments_only_when_present_and_helper_detects_them():
-    assert ATTACHMENT_INTRO in build_system_prompt([], attachments=True)
-    assert ATTACHMENT_INTRO not in build_system_prompt([])
+    assert ATTACHMENT_INTRO in build_agent_prompt([], attachments=True)
+    assert ATTACHMENT_INTRO not in build_agent_prompt([])
     assert att.has_attachments([_human("x", "a")]) and not att.has_attachments([_human("x")])
     assert not att.has_attachments([_human("x", "a"), _human("y")])  # chỉ xét tin mới nhất
 

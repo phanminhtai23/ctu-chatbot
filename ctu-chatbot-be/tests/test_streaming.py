@@ -66,7 +66,8 @@ def test_stream_sends_start_tokens_then_done(client, auth_headers):
     assert kinds[0] == "start"
     assert kinds[-1] == "done"
     assert kinds.count("token") > 1  # thật sự được chia thành nhiều đoạn
-    assert set(kinds[1:-1]) == {"token"}
+    assert set(kinds[1:-1]) == {"token", "step"}  # bước "Viết câu trả lời" được báo trước token đầu tiên
+    assert kinds.index("step") < kinds.index("token")
 
     start, done = events[0][1], events[-1][1]
     assert start["user_message"]["content"] == "Cách tính điểm?"
@@ -108,49 +109,54 @@ def test_stream_keeps_memory_across_turns(client, auth_headers, fake_llm):
     assert "Tên tôi là An" in [m.content for m in fake_llm.calls[1]]
 
 
-def test_gpa_followup_asks_for_credit_counts_then_projects_without_gemini(client, auth_headers, fake_llm):
-    class ArticleLookup:
-        def retrieve(self, _question):
-            pytest.fail("A recognized GPA projection must not call semantic search")
+def _agent_graph(client, monkeypatch, llm):
+    from app.services.chat import route_catalog
 
-        def retrieve_articles(self, articles):
-            return [Hit(number, f"Tiêu đề Điều {number}", "", "", 1.0, explicit=True) for number in articles]
+    class Retriever:
+        def retrieve(self, q, collection=None):
+            return [Hit(24, "Điểm trung bình", "", "Điều 24. Điểm trung bình", 0.8)]
 
-    graph = build_chat_graph(fake_llm, InMemorySaver(), ArticleLookup())
+    monkeypatch.setattr(route_catalog, "load_config", lambda: route_catalog.DEFAULT_CONFIG)
+    graph = build_chat_graph(llm, InMemorySaver(), Retriever())
     client.app.dependency_overrides[get_chat_graph] = lambda: graph
+    return graph
+
+
+def test_stream_sends_reasoning_steps_and_saves_the_trace(client, auth_headers, monkeypatch):
+    from tests.fakes import ScriptedAgent
+
+    llm = ScriptedAgent(
+        rounds=[[{"name": "search_documents", "args": {"query": "ĐTBCTL", "document": "regulation", "purpose": "Tra cách tính ĐTBCTL"}}]],
+        answer="Theo Điều 24, ĐTBCTL tính theo tín chỉ.",
+    )
+    _agent_graph(client, monkeypatch, llm)
     conv_id = _new_conversation(client, auth_headers)
+    events = parse_sse(_stream(client, auth_headers, conv_id, "ĐTBCTL tính sao?").text)
+    steps = [data["step"] for kind, data in events if kind == "step"]
+    assert [(s["kind"], s["status"]) for s in steps][:2] == [("analyze", "running"), ("analyze", "done")]
+    assert ("tool", "running") in [(s["kind"], s["status"]) for s in steps]
+    done = events[-1][1]["assistant_message"]
+    assert [s["kind"] for s in done["trace"]] == ["analyze", "knowledge", "tool", "answer"]
+    assert done["trace"][2]["label"] == "Tra cách tính ĐTBCTL"
+    assert done["sources"] == [{"article": 24, "title": "Điểm trung bình", "url": None, "n": None, "document_url": None}]
+    saved = client.get(f"/api/v1/conversations/{conv_id}", headers=auth_headers).json()["messages"][-1]
+    assert saved["trace"] == done["trace"]  # mở lại cuộc trò chuyện vẫn xem lại được luồng suy luận
 
-    def reply(question):
-        response = _stream(client, auth_headers, conv_id, question)
-        assert response.status_code == 200
-        events = parse_sse(response.text)
-        assert events[0][0] == "start" and events[-1][0] == "done"
-        message = events[-1][1]["assistant_message"]
-        assert "".join(data["text"] for kind, data in events if kind == "token") == message["content"]
-        assert message["first_token_seconds"] >= 0
-        return message
 
-    initial = reply("Chương trình 151 tín chỉ, tôi đã học 100 chỉ với ĐTBCTL 3,40. Có thể đạt xuất sắc không?")
-    assert "100 tín chỉ" in initial["content"] and "có tính cả tín chỉ của môn bị điểm F" in initial["content"]
+def test_profanity_found_by_the_gatekeeper_is_an_error_event_and_counted(client, auth_headers, monkeypatch, session_factory):
+    from tests.fakes import ScriptedAgent
 
-    clarified = reply("trong 100 chỉ đầu đã tính luôn các học phần điều kiện, tôi có 3 môn điểm M đã tính vào đó luôn")
-    assert "môn điểm M" in clarified["content"]
-    assert "tên và số tín chỉ" in clarified["content"]
-    assert "tối đa" not in clarified["content"]
-    assert {source["article"] for source in clarified["sources"]} == {24}
-
-    program = reply("3 tín chỉ")
-    assert "Trong 151 tín chỉ của chương trình" in program["content"] and "điểm M" not in program["content"]
-
-    incomplete = reply("151 là gồm học phần điều kiện")
-    assert "bao nhiêu tín chỉ thuộc học phần điều kiện" in incomplete["content"] and "tối đa" not in incomplete["content"]
-
-    calculated = reply("3 tín chỉ điều kiện")
-    assert "(97 × 3,40 + 51 × 4,0) ÷ 148 ≈ **3,61**" in calculated["content"]
-    assert "Điểm trung bình tối thiểu ở phần còn lại:** **≈ 3,9804/4,00**" in calculated["content"]
-    assert "3,92" not in calculated["content"] and "3,68" not in calculated["content"]
-    assert {source["article"] for source in calculated["sources"]} == {22, 24, 34}
-    assert fake_llm.calls == []
+    _agent_graph(client, monkeypatch, ScriptedAgent(category="profanity"))
+    conv_id = _new_conversation(client, auth_headers)
+    events = parse_sse(_stream(client, auth_headers, conv_id, "đồ bot vô dụng như cục đá").text)
+    assert [k for k, _ in events if k != "step"] == ["start", "error"]
+    assert events[-1][1] == {"code": "PROFANITY"}
+    assert client.get(f"/api/v1/conversations/{conv_id}", headers=auth_headers).json()["messages"] == []
+    res = client.post(f"/api/v1/conversations/{conv_id}/messages", headers=auth_headers, json={"content": "đồ bot vô dụng"})
+    assert res.status_code == 422 and res.json()["detail"] == "PROFANITY"
+    with session_factory() as db:
+        conv = db.get(Conversation, uuid.UUID(conv_id))
+        assert db.get(User, conv.user_id).profanity_count == 2
 
 
 @pytest.mark.parametrize("at", ["headers", "token", "done"])

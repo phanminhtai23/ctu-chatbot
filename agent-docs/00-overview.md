@@ -20,7 +20,7 @@ Chatbot hỗ trợ sinh viên CTU (Can Tho University) tra cứu và hỏi đáp
 
 1. User hỏi → FE gửi request → BE (FastAPI).
 2. BE kiểm tra quyền, attachment, câu trả lời có sẵn, rate limit và hàng đợi trước khi chạy LangGraph.
-3. Trong node `generate`, BE truy vấn tài liệu/kiến thức trước rồi mới chọn route từ catalog đang bật; Gemini tạo câu trả lời theo prompt và nguồn của route, sau đó stream về FE.
+3. Trong node `generate`: gatekeeper LLM xếp tin vào in_scope / smalltalk / offtopic / prompt_injection / profanity (4 nhóm sau trả lời cố định hoặc chặn); in_scope đi vào Agent CTU, một model Gemini có lịch sử + kiến thức bổ sung + công cụ (`search_documents` trên các tài liệu đang bật, `calculate`, `compare_numbers`, `web_search`) tự quyết định tra gì, tính gì rồi stream câu trả lời. Mỗi bước (phân tích, tra cứu, tính toán, viết trả lời) được stream về FE qua SSE `step` và hiện thành timeline suy luận.
 4. Admin quản lý route và review tài liệu ở `/admin/documents`. Catalog hiện tại lưu các version trong `vector-docs/`; upload, Extract/OCR, Clean và Sync là các thao tác riêng.
 5. GitHub Actions kiểm tra PR; khi commit được đưa vào `main`, build/push image `linux/arm64` lên GHCR rồi triển khai stack Docker Compose trên server.
 
@@ -38,7 +38,7 @@ ctu-chatbot/
 │       ├── core/          config.py — settings đọc từ environment/.env
 │       ├── db/            SQLAlchemy engine/session và migrations Alembic
 │       ├── models/        SQLAlchemy models
-│       ├── services/chat/ LangGraph, route catalog và phân loại
+│       ├── services/chat/ LangGraph, gatekeeper, Agent CTU, trace suy luận, route catalog
 │       ├── services/ingest/ ingest legacy và staged document catalog
 │       └── services/rag/  chunking, embeddings và ChromaDB
 ├── vector-docs/            route catalog và nguồn tài liệu version hóa

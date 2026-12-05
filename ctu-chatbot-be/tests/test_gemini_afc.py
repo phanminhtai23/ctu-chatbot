@@ -17,6 +17,7 @@ from app.services.chat.tooling import stream_with_tools
 from app.services.llm import diagnostics, gemini as gemini_module
 from app.services.llm.diagnostics import LLMTurn, llm_step
 from app.services.llm.gemini import GeminiClient, LLMError, LLMUnavailable
+from app.services.tools import agent_tools
 from app.services.tools.calculator import calculate
 from app.services.tools.web_search import WebResult, WebSearchSession
 
@@ -180,22 +181,21 @@ def test_graph_logs_each_gemini_request_and_excludes_tool_time(monkeypatch, capl
     clock = Clock()
     monkeypatch.setattr(diagnostics, "perf_counter", clock)
     monkeypatch.setattr(tooling, "perf_counter", clock)
-    original_calculate = calculate.func
+    original_calculate = agent_tools.CALCULATE_TOOL.func
 
-    def slow_calculate(expression: str) -> str:
+    def slow_calculate(expression: str, purpose: str = "") -> str:
         clock.now += 5
         return original_calculate(expression)
 
-    monkeypatch.setattr(calculate, "func", slow_calculate)
+    monkeypatch.setattr(agent_tools.CALCULATE_TOOL, "func", slow_calculate)
 
     class Retriever:
         def retrieve(self, question, **kwargs):
             return []
 
     replies = [
-        {"text": "regulation"},
-        {"text": "{}"},
-        {"functionCall": {"name": "calculate", "args": {"expression": "1+1"}}},
+        {"text": "in_scope"},
+        {"functionCall": {"name": "calculate", "args": {"expression": "1+1", "purpose": "Cộng thử"}}},
         {"text": "Kết quả là 2."},
     ]
     client, calls = fake_client(monkeypatch, [timed_reply(part, clock) for part in replies])
@@ -203,18 +203,24 @@ def test_graph_logs_each_gemini_request_and_excludes_tool_time(monkeypatch, capl
     question = HumanMessage("Môn Toán 3 tín chỉ điểm A, môn Lý 2 tín chỉ điểm B, tính điểm trung bình.", id="gpa-question")
     result = graph.invoke({"messages": [question]}, {"configurable": {"thread_id": "gpa-chat"}})
     assert result["messages"][-1].content == "Kết quả là 2."
-    assert len(calls) == 4
+    assert len(calls) == 3
+    thinking = calls[1][1]["generationConfig"]["thinkingConfig"]
+    assert thinking.get("includeThoughts", thinking.get("include_thoughts")) is True  # xin tóm tắt suy nghĩ để hiện trên timeline
+    trace = result["messages"][-1].additional_kwargs["trace"]
+    assert [(s["kind"], s["label"]) for s in trace] == [
+        ("analyze", "Phân tích câu hỏi"), ("knowledge", "Tra kiến thức bổ sung"), ("tool", "Cộng thử"), ("answer", "Viết câu trả lời"),
+    ]
     if env == "dev":
         assert llm_log_fields(caplog) == [
-            ("gpa-question", "1", "phan_loai_tuyen", "direct", None, "200"),
-            ("gpa-question", "2", "trich_so_lieu", "direct", None, "200"),
-            ("gpa-question", "3", "tra_loi", "afc", "1", "200"),
-            ("gpa-question", "4", "tra_loi", "afc", "2", "200"),
+            ("gpa-question", "1", "phan_loai", "direct", None, "200"),
+            ("gpa-question", "2", "tra_loi", "afc", "1", "200"),
+            ("gpa-question", "3", "tra_loi", "afc", "2", "200"),
         ]
-        assert caplog.text.count("duration_s=0.400") == 4
-        assert "tool=calculate duration_ms=5000.000 turn=gpa-question after_call=3" in caplog.text
-        assert "tuyến=regulation | turn=gpa-question" in caplog.text
-        assert "test-proxy-token" not in caplog.text and "1+1" not in caplog.text and question.content not in caplog.text
+        assert caplog.text.count("duration_s=0.400") == 3
+        assert "tool=calculate duration_ms=5000.000 turn=gpa-question after_call=2" in caplog.text
+        assert "tuyến=agent" in caplog.text and "turn=gpa-question" in caplog.text
+        assert 'Bước suy luận: tool=calculate args={"expression": "1+1"}' in caplog.text  # dev: ghi đủ tham số từng bước
+        assert "test-proxy-token" not in caplog.text and question.content not in caplog.text
     else:
         assert llm_log_fields(caplog) == []
         assert "duration_ms=" not in caplog.text and "turn=gpa-question" not in caplog.text
@@ -269,7 +275,7 @@ def test_concurrent_quick_routes_keep_request_logs_in_their_own_turn(monkeypatch
         def retrieve(self, question, **kwargs):
             return []
 
-    client, calls = fake_client(monkeypatch, [respond, respond])
+    client, calls = fake_client(monkeypatch, [respond, respond, respond, respond])
     graph = build_chat_graph(client, InMemorySaver(), Retriever())
 
     def run(turn):
@@ -279,8 +285,10 @@ def test_concurrent_quick_routes_keep_request_logs_in_their_own_turn(monkeypatch
     with ThreadPoolExecutor(max_workers=2) as workers:
         results = list(workers.map(run, ("turn-a", "turn-b")))
     assert [result["messages"][-1].content for result in results] == ["Quy định học vụ."] * 2
-    assert len(calls) == 2
+    assert len(calls) == 4
     assert sorted(llm_log_fields(caplog)) == [
-        ("turn-a", "1", "tra_loi", "afc", "1", "200"),
-        ("turn-b", "1", "tra_loi", "afc", "1", "200"),
+        ("turn-a", "1", "phan_loai", "direct", None, "200"),
+        ("turn-a", "2", "tra_loi", "afc", "1", "200"),
+        ("turn-b", "1", "phan_loai", "direct", None, "200"),
+        ("turn-b", "2", "tra_loi", "afc", "1", "200"),
     ]

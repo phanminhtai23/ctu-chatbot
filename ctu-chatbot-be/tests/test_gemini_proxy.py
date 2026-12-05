@@ -12,7 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app import main
 from app.core.config import settings
-from app.services.chat import scope
+from app.services.chat import gatekeeper
 from app.services.llm import gemini as gemini_module
 from app.services.llm import proxy as proxy_module
 from app.services.llm.gemini import GeminiClient, LLMError, LLMNotConfigured, LLMUnavailable
@@ -94,12 +94,12 @@ def test_decision_model_uses_decisions_api_for_classification(monkeypatch):
         assert body["model"] == "gemini-decision-1"
         assert "Học phí" in body["input"]
         choice = body["questions"]["route"]
-        assert choice["type"] == "choice" and set(choice["criteria"]) == set(scope.ROUTES)
-        return httpx.Response(200, json={"answers": {"route": {"choice": "external"}}})
+        assert choice["type"] == "choice" and set(choice["criteria"]) == set(gatekeeper.CATEGORIES)
+        return httpx.Response(200, json={"answers": {"route": {"choice": "offtopic"}}})
 
     monkeypatch.setattr(gemini_module.httpx, "Client", lambda **opts: constructor(transport=httpx.MockTransport(respond), **opts))
     client = GeminiClient.for_decisions()
-    assert scope.classify(client, [HumanMessage("Học phí năm nay bao nhiêu?")], None) == "external"
+    assert gatekeeper.classify(client, [HumanMessage("Học phí năm nay bao nhiêu?")]) == "offtopic"
 
 
 def test_prod_startup_discovers_proxy_routes_and_checks_models(monkeypatch, caplog):

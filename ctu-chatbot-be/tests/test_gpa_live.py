@@ -68,7 +68,7 @@ def chat(chat_graph_live, caplog):
             ), f"Không nhận được phản hồi Gemini cho lượt tính điểm: {requests}\n{reply.content}"
         else:
             assert not requests, f"Lượt dự phóng gọi Gemini: {requests}\n{reply.content}"
-        assert reply.additional_kwargs["route"] == "regulation", str(reply.content)
+        assert reply.additional_kwargs["route"] == "agent", str(reply.content)
         return reply
 
     return say

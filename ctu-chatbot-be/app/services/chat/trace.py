@@ -25,7 +25,9 @@ TOOL_LABELS = {
     "search_documents": "Tra cứu tài liệu",
     "web_search": "Tìm trên web",
     "calculate": "Tính toán",
-    "compare_numbers": "So sánh", "project_gpa": "Dự phóng ĐTBCTL",
+    "compare_numbers": "So sánh",
+    "project_gpa": "Dự phóng ĐTBCTL",
+    "plan_gpa_grades": "Tính số tín chỉ theo điểm chữ",
 }
 RESULT_CHARS = 1500  # kết quả công cụ lưu lại để xem chi tiết; dài hơn thì cắt
 THOUGHT_CHARS = 4000

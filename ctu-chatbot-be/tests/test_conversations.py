@@ -51,6 +51,15 @@ def test_bot_remembers_earlier_turns_from_checkpoint(client, auth_headers, fake_
     assert texts[-1] == "Tôi tên gì?"
 
 
+def test_ok_after_a_question_is_sent_to_the_agent(client, auth_headers, fake_llm):
+    conv_id = _new_conversation(client, auth_headers)
+    assert _send(client, auth_headers, conv_id, "ok").json()["assistant_message"]["cached"]
+    _send(client, auth_headers, conv_id, "Bạn có muốn xem số tín chỉ A và B+ không? 💪")
+    reply = _send(client, auth_headers, conv_id, "ok")
+    assert reply.status_code == 200 and not reply.json()["assistant_message"]["cached"]
+    assert fake_llm.calls[-1][-1].content == "ok"
+
+
 def test_history_survives_rebuilding_the_graph_like_a_server_restart(client, auth_headers, checkpointer, fake_llm):
     conv_id = _new_conversation(client, auth_headers)
     _send(client, auth_headers, conv_id, "Tên tôi là An")

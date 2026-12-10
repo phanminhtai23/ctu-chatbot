@@ -20,6 +20,7 @@ from app.services.tools.calculator import (
     compare_text,
     evaluate,
     format_number,
+    plan_gpa_grades_text,
     round_half_up,
 )
 
@@ -147,6 +148,31 @@ def test_compare_below_and_above():
 
 def test_compare_reports_errors():
     assert compare_text("1/0", "2").startswith("LỖI")
+
+
+def test_grade_plan_reports_minimum_for_each_pair():
+    text = plan_gpa_grades_text("151 - 15", "100 - 15", "3.4", "3.6")
+    assert "Còn 51 tín chỉ" in text and "3,9333" in text
+    assert "Ít nhất 45 tín chỉ A và 6 tín chỉ B+" in text
+    assert "Ít nhất 48 tín chỉ A và 3 tín chỉ B" in text
+    assert (289 + 44 * 4 + 7 * Fraction("3.5")) / 136 < Fraction("3.6")
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [
+        (("120", "84", "3.10", "3.20", "B+", "B"), "32 tín chỉ B+ và 4 tín chỉ B"),
+        (("120", "84", "3.10", "3.20", "A", "B+"), "0 tín chỉ A và 36 tín chỉ B+"),
+        (("136", "85", "3.4", "3.6", "B+", "B"), "Chỉ dùng B+ và B thì không đủ mốc"),
+        (("200", "180", "3.55", "3.6"), "Không thể đạt mốc trước khi làm tròn"),
+        (("100", "100", "3.60", "3.60"), "Đã hết tín chỉ còn lại. Đã đạt mốc"),
+        (("120.5", "84", "3.10", "3.20"), "LỖI: cần số tín chỉ nguyên"),
+        (("120", "84", "3.10", "3.20", "A", "F"), "LỖI: hãy chọn hai mức điểm"),
+        (("120", "121", "3.10", "3.20"), "LỖI: số tín chỉ không hợp lệ"),
+    ],
+)
+def test_grade_plan_handles_specific_pairs_and_boundaries(args, expected):
+    assert expected in plan_gpa_grades_text(*args)
 
 
 # =====================================================================================================

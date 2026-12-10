@@ -23,6 +23,7 @@ const TOOL_ICON: Record<string, IconName> = {
   calculate: 'calc',
   compare_numbers: 'calc',
   project_gpa: 'calc',
+  plan_gpa_grades: 'calc',
 }
 
 const stepIcon = (step: TraceStep): IconName =>

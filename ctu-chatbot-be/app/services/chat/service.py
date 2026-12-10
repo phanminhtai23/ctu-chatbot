@@ -111,6 +111,13 @@ def get_history(graph, conversation_id: uuid.UUID) -> list[ChatMessage]:
     return [m for m in (to_chat_message(msg) for msg in messages) if m is not None]
 
 
+def awaiting_continuation(graph, conversation_id: uuid.UUID) -> bool:
+    """Tin 'ok' ngay sau câu hỏi của bot cần được hiểu trong cuộc trò chuyện."""
+    state = graph.get_state(_config(conversation_id))
+    messages = (state.values or {}).get("messages", [])
+    return bool(messages and isinstance(messages[-1], AIMessage) and re.search(r"\?\W*$", message_text(messages[-1])))
+
+
 def find_exchange(graph, conversation_id: str | None, message_id: str | None) -> tuple[str | None, str | None]:
     """(câu hỏi, câu trả lời) của tin bot `message_id`; (None, None) nếu không tìm thấy (đã xoá, id sai...)."""
     if not conversation_id or not message_id:

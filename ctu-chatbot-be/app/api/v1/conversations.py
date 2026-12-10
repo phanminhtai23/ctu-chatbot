@@ -32,7 +32,7 @@ from app.services.chat import smalltalk, suggested
 from app.services.chat.gatekeeper import BlockedMessage
 from app.services.chat.moderation import is_profane
 from app.services.chat.queue import QueueFull, QueueTimeout, Ticket, TurnQueue, UserBusy, conversation_guard, get_turn_queue
-from app.services.chat.service import cached_turn, delete_thread, get_history, run_turn, stream_cached_turn, stream_turn
+from app.services.chat.service import awaiting_continuation, cached_turn, delete_thread, get_history, run_turn, stream_cached_turn, stream_turn
 from app.core.config import settings
 from app.services.llm.gemini import LLMError, LLMNotConfigured, LLMUnavailable
 from app.services.rate_limit import chat_limiter, describe_window
@@ -135,7 +135,7 @@ def _resolve_attachments(db: Session, user: User, ids: list[uuid.UUID]) -> list[
     ]
 
 
-def _pre_screen(db: Session, user: User, text: str, has_attachments: bool = False):
+def _pre_screen(db: Session, user: User, text: str, has_attachments: bool, *, graph, conversation_id: uuid.UUID):
     """Bước lọc trước mọi thứ khác (không hàng đợi, không LLM, không lưu lịch sử):
     - chửi thề -> HTTP 422 PROFANITY (CÓ tính vào giới hạn tốc độ, để không ai spam được);
     - chào hỏi xã giao -> trả lời có sẵn, không gọi LLM (cũng tính vào giới hạn tốc độ);
@@ -152,6 +152,9 @@ def _pre_screen(db: Session, user: User, text: str, has_attachments: bool = Fals
     hit = suggested.lookup(text)
     if hit is None:
         hit = smalltalk.lookup(text)
+        if hit is not None and hit.id == "smalltalk:ack" and smalltalk.accepts_follow_up(text):
+            if awaiting_continuation(graph, conversation_id):
+                return None
         if hit is not None:
             _enforce_rate_limit(db, user)
     return hit
@@ -254,7 +257,7 @@ def send_message(
     attachments = _resolve_attachments(db, user, body.attachment_ids)
     db.rollback()  # trả kết nối DB về pool trong lúc chờ LLM (có thể mất vài chục giây)
     # Câu hỏi gợi ý / chào hỏi: trả lời có sẵn, không gọi LLM và không tính vào giới hạn chat. Chửi thề: từ chối.
-    hit = _pre_screen(db, user, text, bool(attachments))
+    hit = _pre_screen(db, user, text, bool(attachments), graph=graph, conversation_id=conv_id)
     queue = get_turn_queue()
     ticket = _admit(db, user, hit, queue)
 
@@ -369,7 +372,7 @@ def stream_response(
     text = body.text
     attachments = _resolve_attachments(db, user, body.attachment_ids)
     db.rollback()
-    hit = _pre_screen(db, user, text, bool(attachments))  # chửi: 422; chào hỏi: trả lời có sẵn (cả hai tính giới hạn); câu gợi ý: có sẵn, không tính giới hạn
+    hit = _pre_screen(db, user, text, bool(attachments), graph=graph, conversation_id=conv_id)
     queue = get_turn_queue()
     ticket = _admit(db, user, hit, queue)
     # Đọc user.id ở trên đã mở lại giao dịch: trả kết nối về pool trước khi chờ hàng đợi và stream, nếu không mỗi lượt giữ một kết nối.

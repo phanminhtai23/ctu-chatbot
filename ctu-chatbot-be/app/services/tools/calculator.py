@@ -8,6 +8,8 @@ import ast
 import operator
 import re
 from fractions import Fraction
+from itertools import combinations
+from math import ceil
 
 from langchain_core.tools import tool
 
@@ -199,6 +201,21 @@ def compare_numbers(a: str, b: str) -> str:
 
 CALCULATOR_TOOLS = [calculate, compare_numbers]
 
+_PASSING_GRADES = {grade: Fraction(points, 2) for grade, points in (
+    ("A", 8), ("B+", 7), ("B", 6), ("C+", 5), ("C", 4), ("D+", 3), ("D", 2),
+)}
+
+
+def _projection_inputs(
+    total_credits: str, earned_credits: str, current_gpa: str, target_gpa: str,
+) -> tuple[Fraction, Fraction, Fraction, Fraction]:
+    total, earned, gpa, target = (evaluate(str(x)) for x in (total_credits, earned_credits, current_gpa, target_gpa))
+    if total <= 0 or earned < 0 or earned > total:
+        raise CalculatorError("số tín chỉ không hợp lệ (cần 0 ≤ tín chỉ đã học ≤ tổng tín chỉ, tổng > 0).")
+    if not (0 <= gpa <= 4 and 0 <= target <= 4):
+        raise CalculatorError("ĐTBCTL và mục tiêu phải nằm trong thang 0 đến 4.")
+    return total, earned, gpa, target
+
 
 def project_gpa_text(total_credits: str, earned_credits: str, current_gpa: str, target_gpa: str) -> str:
     """Dự phóng ĐTBCTL toàn khóa (thang 4): mức tối đa, điểm cần đạt ở phần còn lại, mức tối thiểu nếu chỉ đạt D.
@@ -206,13 +223,9 @@ def project_gpa_text(total_credits: str, earned_credits: str, current_gpa: str, 
     Chỉ làm toán trên bốn con số model đã đọc từ câu hỏi; không đọc câu chữ của người dùng.
     """
     try:
-        total, earned, gpa, target = (evaluate(str(x)) for x in (total_credits, earned_credits, current_gpa, target_gpa))
+        total, earned, gpa, target = _projection_inputs(total_credits, earned_credits, current_gpa, target_gpa)
     except CalculatorError as exc:
         return f"LỖI: {exc}"
-    if total <= 0 or earned < 0 or earned > total:
-        return "LỖI: số tín chỉ không hợp lệ (cần 0 ≤ tín chỉ đã học ≤ tổng tín chỉ, tổng > 0)."
-    if not (0 <= gpa <= 4 and 0 <= target <= 4):
-        return "LỖI: ĐTBCTL và mục tiêu phải nằm trong thang 0 đến 4."
     points = earned * gpa
     remaining = total - earned
     best = (points + remaining * 4) / total
@@ -234,3 +247,72 @@ def project_gpa_text(total_credits: str, earned_credits: str, current_gpa: str, 
     else:
         verdict = f"KẾT LUẬN: KHÔNG THỂ đạt mốc {format_number(target)} chỉ bằng phần còn lại (tối đa {format_number(best)} < {format_number(target)})."
     return verdict + "\n" + "\n".join(lines)
+
+
+def plan_gpa_grades_text(
+    total_credits: str, earned_credits: str, current_gpa: str, target_gpa: str,
+    higher_grade: str = "", other_grade: str = "",
+) -> str:
+    """Tìm số tín chỉ điểm cao ít nhất cho từng cặp điểm chữ, so với mốc chưa làm tròn."""
+    try:
+        total, earned, gpa, target = _projection_inputs(total_credits, earned_credits, current_gpa, target_gpa)
+    except CalculatorError as exc:
+        return f"LỖI: {exc}"
+    if total.denominator != 1 or earned.denominator != 1:
+        return "LỖI: cần số tín chỉ nguyên để lập phương án theo từng tín chỉ."
+
+    high, low = higher_grade.strip().upper(), other_grade.strip().upper()
+    if (high or low) and (
+        high not in _PASSING_GRADES or low not in _PASSING_GRADES or _PASSING_GRADES[high] <= _PASSING_GRADES[low]
+    ):
+        return "LỖI: hãy chọn hai mức điểm khác nhau từ A, B+, B, C+, C, D+, D, với mức cao đứng trước."
+
+    remaining = int(total - earned)
+    target_text = format_number(target, 2 if (target * 100).denominator == 1 else 4)
+    if remaining == 0:
+        status = "Đã đạt mốc" if gpa >= target else "Chưa đạt mốc"
+        return f"Đã hết tín chỉ còn lại. {status} {target_text} trước khi làm tròn. ĐTBCTL hiện tại {format_number(gpa)}."
+
+    points = earned * gpa
+    needed_points = target * total - points
+    maximum = (points + remaining * _PASSING_GRADES["A"]) / total
+    needed_average = needed_points / remaining
+    overview = (
+        f"Còn {remaining} tín chỉ tính điểm. Mốc ĐTBCTL {target_text} tính trước khi làm tròn. "
+        f"ĐTBCTL tối đa {format_number(maximum)}."
+    )
+    if maximum < target:
+        return f"Không thể đạt mốc trước khi làm tròn dù cả {remaining} tín chỉ đều đạt A.\n{overview}"
+    if needed_average > _PASSING_GRADES["D"]:
+        overview += f" Trung bình phần còn lại cần đạt khoảng {format_number(needed_average, 4)}."
+
+    # Mỗi tín chỉ đổi từ điểm thấp lên cao bù đúng phần chênh lệch hai điểm hệ 4.
+    uniform = min((grade for grade, value in _PASSING_GRADES.items() if value >= needed_average), key=_PASSING_GRADES.__getitem__)
+    lines = [overview, f"Nếu cả {remaining} tín chỉ đều đạt {uniform} thì đủ mốc."]
+    if high:
+        pairs = [(high, low)]
+    else:
+        pairs = [
+            (upper, lower) for upper, lower in combinations(_PASSING_GRADES, 2)
+            if _PASSING_GRADES[lower] < needed_average <= _PASSING_GRADES[upper]
+        ]
+
+    all_high_plans: set[str] = set()
+    for upper, lower in pairs:
+        upper_points, lower_points = _PASSING_GRADES[upper], _PASSING_GRADES[lower]
+        count = max(0, ceil((needed_points - remaining * lower_points) / (upper_points - lower_points)))
+        if count > remaining:
+            lines.append(f"Chỉ dùng {upper} và {lower} thì không đủ mốc, kể cả toàn {upper}.")
+            continue
+        if count == remaining and upper in all_high_plans:
+            continue
+        if count == remaining:
+            all_high_plans.add(upper)
+        other_count = remaining - count
+        final_gpa = (points + count * upper_points + other_count * lower_points) / total
+        lines.append(
+            f"- Ít nhất {count} tín chỉ {upper} và {other_count} tín chỉ {lower} → ĐTBCTL {format_number(final_gpa)}."
+        )
+
+    lines.append("Mỗi dòng là một phương án riêng theo số tín chỉ. Khi áp dụng, ghép theo số tín chỉ thực tế của từng môn.")
+    return "\n".join(lines)

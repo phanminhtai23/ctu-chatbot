@@ -11,7 +11,7 @@ from langchain_core.tools import StructuredTool
 
 from app.services.chat.scope import REGULATION
 from app.services.rag.citations import cited_sources
-from app.services.tools.calculator import calculate_text, compare_text, project_gpa_text
+from app.services.tools.calculator import calculate_text, compare_text, plan_gpa_grades_text, project_gpa_text
 from app.services.tools.web_search import WebSearchSession
 
 logger = logging.getLogger("app.chat")
@@ -166,7 +166,7 @@ CALCULATE_TOOL = StructuredTool.from_function(
     description=(
         "Máy tính chính xác. LUÔN dùng cho MỌI phép tính (cộng, trừ, nhân, chia, trung bình có trọng số, phần trăm), "
         "không tự tính nhẩm. `expression`: biểu thức + - * / ** và ngoặc, hàm min, max, abs, round(x, n); dùng dấu CHẤM "
-        "cho số thập phân (3.2). Ví dụ \"(50*3.2 + 101*4) / 151\". Kết quả gồm giá trị chi tiết và làm tròn 2 chữ số. "
+        "cho số thập phân (3.2). Ví dụ \"(3*4 + 2*3.5) / (3 + 2)\". Kết quả gồm giá trị chi tiết và làm tròn 2 chữ số. "
         + PURPOSE_HELP
     ),
 )
@@ -189,7 +189,10 @@ PROJECT_GPA_TOOL = StructuredTool.from_function(
     func=_project_gpa,
     name="project_gpa",
     description=(
-        "Dự phóng ĐTBCTL toàn khóa (thang 4) để trả lời \"có đạt hạng / mốc điểm được không\". LUÔN dùng thay vì tự tính. "
+        "Dự phóng ĐTBCTL toàn khóa (thang 4) để trả lời \"có đạt hạng / mốc điểm được không\". "
+        "Chỉ gọi khi người dùng đã xác nhận phạm vi của cả hai số tín chỉ. \"Đã học X tín chỉ\" và \"chương trình Y tín chỉ\" "
+        "tự chúng chưa đủ. Nếu còn thiếu, hỏi phần đã học có gồm F, học phần điều kiện hoặc điểm M trước, rồi xác nhận "
+        "tổng chương trình có gồm học phần điều kiện không. Đủ dữ kiện thì dùng công cụ này thay vì tự tính. "
         "`total_credits`: tổng TC tính điểm của chương trình; `earned_credits`: TC tính điểm đã học; `current_gpa`: ĐTBCTL hiện tại; "
         "`target_gpa`: mốc cần đạt (xuất sắc 3.6, giỏi 3.2, khá 2.5, trung bình 2.0). Dấu CHẤM cho số thập phân. Trả về KẾT LUẬN "
         "(CHẮC CHẮN ĐẠT / CÓ THỂ / KHÔNG THỂ), ĐTBCTL tối đa, điểm trung bình cần đạt ở phần còn lại và mức nếu chỉ đạt D. "
@@ -197,4 +200,25 @@ PROJECT_GPA_TOOL = StructuredTool.from_function(
     ),
 )
 
-MATH_TOOLS = [CALCULATE_TOOL, COMPARE_TOOL, PROJECT_GPA_TOOL]
+def _plan_gpa_grades(
+    total_credits: str, earned_credits: str, current_gpa: str, target_gpa: str,
+    higher_grade: str = "", other_grade: str = "", purpose: str = "",
+) -> str:
+    return plan_gpa_grades_text(total_credits, earned_credits, current_gpa, target_gpa, higher_grade, other_grade)
+
+
+PLAN_GPA_GRADES_TOOL = StructuredTool.from_function(
+    func=_plan_gpa_grades,
+    name="plan_gpa_grades",
+    description=(
+        "Tính tối thiểu cần bao nhiêu tín chỉ điểm A, B+, B, C+, C, D+, D để đạt một mốc ĐTBCTL trước khi làm tròn. "
+        "Chỉ gọi sau khi đã xác nhận hai số tín chỉ dùng tính ĐTBCTL: `earned_credits` đã học và `total_credits` toàn chương trình. "
+        "Cần thêm `current_gpa` và `target_gpa` trên thang 4, dùng dấu chấm thập phân. "
+        "Nếu người dùng muốn một cặp cụ thể, truyền cả `higher_grade` và `other_grade` (ví dụ A và B+). "
+        "Bỏ trống cả hai để xem các phương án. Mỗi phương án trả tín chỉ của mức cao tối thiểu và tín chỉ còn lại ở mức kia. "
+        "Kết quả cũng có mức tối đa và trung bình cần đạt, nên không cần gọi lại project_gpa cho cùng đầu vào. "
+        + PURPOSE_HELP
+    ),
+)
+
+MATH_TOOLS = [CALCULATE_TOOL, COMPARE_TOOL, PROJECT_GPA_TOOL, PLAN_GPA_GRADES_TOOL]

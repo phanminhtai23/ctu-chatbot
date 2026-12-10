@@ -93,6 +93,11 @@ def _normalize(text: str) -> str:
     return text.strip()
 
 
+def accepts_follow_up(text: str) -> bool:
+    """Các câu 'ok' có thể là đồng ý làm tiếp khi bot vừa hỏi."""
+    return bool(re.fullmatch(rf"(?:ok|oke|okie|okay){_TAIL}", _normalize(text)))
+
+
 def lookup(text: str, rng: random.Random | None = None) -> SuggestedAnswer | None:
     """Tin nhắn có phải thuần xã giao không? Có thì trả câu trả lời có sẵn (chọn ngẫu nhiên một biến thể)."""
     normalized = _normalize(text)

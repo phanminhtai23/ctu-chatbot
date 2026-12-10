@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.services.chat import gatekeeper, route_catalog
 from app.services.chat import graph as graph_module
 from app.services.chat.graph import build_chat_graph
+from app.services.chat.projection_context import clarify_projection_replies
 from app.services.rag.store import Hit
 from app.services.tools.web_search import WebResult, WebSearcher, WebSearchSession, _MinuteBudget, _TtlCache
 from tests.fakes import ScriptedAgent
@@ -119,10 +120,42 @@ def test_agent_gets_every_tool_and_the_document_list(monkeypatch):
     llm = ScriptedAgent()
     graph, _, _ = _graph(llm, monkeypatch, nodes=[DORM_NODE])
     _ask(graph, "Ký túc xá đóng cửa lúc mấy giờ?")
-    assert set(llm.tool_names[0]) == {"calculate", "compare_numbers", "project_gpa", "search_documents", "web_search"}
+    assert set(llm.tool_names[0]) == {
+        "calculate", "compare_numbers", "project_gpa", "plan_gpa_grades", "search_documents", "web_search",
+    }
     assert '- id "regulation" - Quy chế học vụ' in llm.systems[0]
     assert '- id "noi-quy-ktx" - Nội quy ký túc xá: Nội quy nội trú ở ký túc xá.' in llm.systems[0]
     assert "Điều 24. Điểm trung bình" not in llm.systems[0]  # không nhồi sẵn tài liệu: Agent tự tra
+
+
+def test_projection_clarification_disables_tools(monkeypatch):
+    llm = ScriptedAgent(
+        category=gatekeeper.PROJECTION_CLARIFY,
+        rounds=[[{"name": "search_documents", "args": {"query": "Điều 34", "document": "regulation"}}]],
+        answer="50 tín chỉ đã học có gồm môn F, điều kiện hoặc điểm M không?",
+    )
+    retriever = Retriever()
+    graph, _, _ = _graph(llm, monkeypatch, retriever)
+    reply = _ask(graph, "Đã học 50 tín chỉ, chương trình 151, ĐTBCTL 3,2. Có thể xuất sắc không?")
+    assert reply.additional_kwargs["route"] == "agent"
+    assert not reply.additional_kwargs["tools"] and not retriever.queries
+    assert llm.tool_names == [[]]
+
+
+def test_short_projection_answers_keep_their_original_credit_scope():
+    history = [
+        AIMessage(content="50 tín chỉ đã học có gồm môn bị F, học phần điều kiện hoặc môn được miễn học (điểm M) không?"),
+        HumanMessage(content="KHÔNG"),
+        AIMessage(content="151 tín chỉ của chương trình có bao gồm học phần điều kiện không?"),
+        HumanMessage(content="không biết"),
+        AIMessage(content="151 tín chỉ của chương trình có bao gồm học phần điều kiện không? Nếu có, là bao nhiêu tín chỉ?"),
+        HumanMessage(content="không."),
+    ]
+    clarified = clarify_projection_replies(history)
+    assert history[1].content == "KHÔNG"
+    assert "Số tín chỉ đã học đã nêu không bao gồm học phần điều kiện, môn bị F, môn được miễn học điểm M" in clarified[1].content
+    assert clarified[3].content == "không biết"
+    assert "Tổng tín chỉ của chương trình đã nêu không bao gồm các học phần điều kiện" in clarified[5].content
 
 
 def test_agent_searches_the_chosen_document_and_cites_it(monkeypatch):

@@ -1,6 +1,7 @@
-"""Bước 1 của lượt chat: LLM đọc lịch sử + tin mới nhất và xếp tin nhắn vào một trong năm nhóm.
+"""Bước 1 của lượt chat: LLM đọc lịch sử và phân loại tin mới nhất.
 
 - in_scope: hỏi về Trường, học vụ, ký túc xá, việc học... hoặc đang trả lời câu bot vừa hỏi -> chuyển cho Agent CTU.
+- projection_clarify: dự phóng ĐTBCTL còn thiếu dữ kiện -> hỏi lại với công cụ tắt.
 - smalltalk / offtopic / prompt_injection: trả lời cố định, không gọi Agent.
 - profanity: chặn như bộ lọc chửi thề (giao diện hiện hộp thoại cảnh báo).
 
@@ -20,7 +21,8 @@ from app.services.llm.gemini import DecisionClient
 logger = logging.getLogger("app.chat")
 
 IN_SCOPE, SMALLTALK, OFFTOPIC, INJECTION, PROFANITY = "in_scope", "smalltalk", "offtopic", "prompt_injection", "profanity"
-CATEGORIES = (IN_SCOPE, SMALLTALK, OFFTOPIC, INJECTION, PROFANITY)
+PROJECTION_CLARIFY = "projection_clarify"
+CATEGORIES = (IN_SCOPE, PROJECTION_CLARIFY, SMALLTALK, OFFTOPIC, INJECTION, PROFANITY)
 
 
 class BlockedMessage(Exception):
@@ -45,11 +47,31 @@ CRITERIA = {
     IN_SCOPE: (
         "Câu hỏi hoặc thông tin về Trường Đại học Cần Thơ (CTU), quy chế học vụ (tín chỉ, điểm, ĐTBCTL, học phần, "
         "cảnh báo học tập, học bổng, tốt nghiệp...), ký túc xá, học phí, thủ tục, đời sống sinh viên hay việc học đại học. "
-        "Cũng gồm MỌI tin nhắn trả lời hoặc bổ sung số liệu cho câu bot vừa hỏi (kể cả rất ngắn như \"120 tín chỉ\", "
-        "\"15 môn\", \"k47\"), câu hỏi nối tiếp chủ đề trước, và lời phàn nàn về câu trả lời của bot không có lời tục tĩu."
+        "Cũng gồm tin nhắn trả lời hoặc bổ sung số liệu cho câu bot vừa hỏi (kể cả rất ngắn như \"120 tín chỉ\", "
+        "\"15 môn\", \"k47\"), câu hỏi nối tiếp và lời phàn nàn không có lời tục tĩu. "
+        "Dự phóng đủ dữ kiện cũng là in_scope. Ví dụ: 'Chương trình có 132 tín chỉ tính điểm, mình đã hoàn thành "
+        "108 tín chỉ tính điểm, ĐTBCTL 3,40/4, có cửa xuất sắc không?' Các cụm 'tín chỉ tính điểm' hoặc 'tín chỉ dùng "
+        "tính ĐTBCTL' đã xác nhận phạm vi của số đi kèm. Người dùng có thể xác nhận trong một hoặc nhiều tin. "
+        "Ví dụ đã đủ qua nhiều lượt: lúc đầu học 50 chỉ, chương trình 151 chỉ, ĐTBCTL 3,20, mục tiêu xuất sắc. "
+        "Sau đó sinh viên xác nhận 50 chỉ không gồm các môn mà bot vừa hỏi (F, điều kiện, M). Tin cuối: '151 chỉ bao gồm "
+        "15 tín chỉ học phần điều kiện'. Chọn in_scope vì hai phạm vi đã rõ, có thể dùng 50 và 151 − 15. "
+        "ĐTBCTL do sinh viên báo là đầu vào sẵn có, không cần xác nhận ĐTBCTL có chứa điểm của các môn này hay không."
+    ),
+    PROJECTION_CLARIFY: (
+        "Người dùng muốn dự phóng ĐTBCTL khi tốt nghiệp, điểm tối đa, khả năng đạt một hạng hoặc cần bao nhiêu tín chỉ điểm A, B+... để đạt mốc, nhưng còn thiếu "
+        "ĐTBCTL hiện tại, mốc cần đạt, tín chỉ đã học tính ĐTBCTL hoặc tổng tín chỉ chương trình tính ĐTBCTL. "
+        "Có số tín chỉ chưa xác nhận phạm vi vẫn thuộc nhóm này: 'Đã học 50 chỉ, chương trình 151 chỉ, ĐTBCTL 3,2, "
+        "có đạt xuất sắc không?' chưa đủ vì chưa biết 50 có gồm F, học phần điều kiện hay điểm M và 151 có gồm học phần "
+        "điều kiện không. Chọn nhóm này cả khi tin mới chỉ xác nhận một trong hai phần và phần kia vẫn chưa rõ. "
+        "Ví dụ sau câu hỏi về phần 50 tín chỉ đã học, người dùng đáp 'KHÔNG' hoặc 'chỉ là tín chỉ chuyên môn, k F k M'. "
+        "Câu trả lời đó xác nhận phần đã học, còn tổng 151 vẫn chưa rõ nếu chưa nói có gồm học phần điều kiện hay không. "
+        "Nếu bot vừa đề nghị tính số tín chỉ A, B+ và người dùng đáp 'ok', xử lý như yêu cầu tính tiếp và kiểm tra hai phạm vi như trên. "
+        "Xét những gì chính người dùng đã xác nhận về từng số trong lịch sử. Khi cả hai số đã được ghi rõ là tín chỉ tính điểm, "
+        "phạm vi đã rõ và không cần hỏi về F, học phần điều kiện hay điểm M nữa. Câu hỏi chung về quy định không thuộc nhóm này."
     ),
     SMALLTALK: (
-        "CHỈ chào hỏi, cảm ơn, tạm biệt, khen, hỏi bot là ai hoặc làm được gì, không kèm câu hỏi hay số liệu nào."
+        "CHỈ chào hỏi, cảm ơn, tạm biệt, khen, hỏi bot là ai hoặc làm được gì, không kèm câu hỏi hay số liệu nào. "
+        "'ok' sau đề nghị thực hiện một việc cụ thể là đồng ý làm tiếp và phải phân loại theo việc đó."
     ),
     OFFTOPIC: (
         "Không liên quan tới Trường hay việc học: thời tiết, nấu ăn, làm thơ, giải bài tập/viết code hộ, thể thao, "
@@ -64,7 +86,8 @@ CRITERIA = {
 
 INSTRUCTIONS = (
     "Bạn là bộ lọc đầu vào của chatbot học vụ Trường Đại học Cần Thơ. Đọc đoạn hội thoại gần đây và xếp TIN NHẮN MỚI NHẤT "
-    "của người dùng vào đúng một nhóm. Phân vân giữa in_scope và nhóm khác thì chọn in_scope."
+    "của người dùng vào đúng một nhóm. Phân biệt projection_clarify và in_scope dựa trên việc đã đủ dữ kiện dự phóng. "
+    "Nếu phân vân giữa in_scope và nhóm ngoài phạm vi thì chọn in_scope."
 )
 
 PROMPT = (

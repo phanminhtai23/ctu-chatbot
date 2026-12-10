@@ -87,6 +87,43 @@ def test_live_gemini_recomputes_both_averages_after_grade_correction(chat):
         assert_case(case, str(chat(case.question, live=True).content))
 
 
+def test_live_projection_confirms_completed_credits_before_program_total(chat):
+    first = chat(
+        "tôi đã học 50 chỉ, tổng chuongw trình gồm 151 chỉ, hiện được 3.2 tbctl thì có cơ hội tốt nghiệp xuất sắc không",
+        live=True,
+    )
+    first_answer = normalize(str(first.content))
+    assert not first.additional_kwargs["tools"], first_answer
+    assert "50" in first_answer and "?" in first_answer and "151" not in first_answer, first_answer
+    assert "điều kiện" in first_answer and re.search(r"\bf\b", first_answer), first_answer
+    assert re.search(r"điểm m|miễn học", first_answer), first_answer
+
+    second = chat("KHÔNG", live=True)
+    second_answer = normalize(str(second.content))
+    assert not second.additional_kwargs["tools"], second_answer
+    assert "151" in second_answer and "điều kiện" in second_answer and "?" in second_answer, second_answer
+    assert "môn bị f" not in second_answer and "điểm m" not in second_answer, second_answer
+
+    final = chat("151 chỉ bao gồm 15 tín chỉ học phần điều kiện.", live=True)
+    calculations = [tool["result"] for tool in final.additional_kwargs["tools"] if tool["name"] == "project_gpa"]
+    assert calculations, final.content
+    assert any("50 × 3,20" in result and "136 − 50 = 86" in result for result in calculations), calculations
+    final_answer = normalize(str(final.content))
+    assert all(number in final_answer for number in ("86", "3,71", "3,83")), final_answer
+
+
+def test_live_grade_plan_uses_calculated_credit_mix(chat):
+    reply = chat(
+        "ĐTBCTL của mình là 3,40 trên 85 tín chỉ tính điểm đã học. Chương trình có tổng 136 tín chỉ tính điểm. "
+        "Muốn đạt 3,60 thì cần ít nhất bao nhiêu tín chỉ điểm A nếu các tín chỉ còn lại đều B+?",
+        live=True,
+    )
+    plans = [tool["result"] for tool in reply.additional_kwargs["tools"] if tool["name"] == "plan_gpa_grades"]
+    assert any("45 tín chỉ A và 6 tín chỉ B+" in plan for plan in plans), reply.content
+    answer = normalize(str(reply.content))
+    assert re.search(r"\b45\b", answer) and re.search(r"\b6\b", answer), answer
+
+
 def assert_projection(reply, *, done, total, maximum, remaining=None, rank=None, possible=None, needed=None):
     answer = normalize(str(reply.content))
     assert reply.additional_kwargs["sources"], answer

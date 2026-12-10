@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.services.chat import gatekeeper
 from app.services.chat import route_catalog
 from app.services.chat.attachments import ATTACHMENT_INTRO, build_llm_history, has_attachments  # noqa: F401 - ATTACHMENT_INTRO dùng lại ở nơi khác
+from app.services.chat.projection_context import clarify_projection_replies
 from app.services.chat.prompts import SYSTEM_PROMPT, build_agent_prompt  # noqa: F401 - SYSTEM_PROMPT dùng lại ở nơi khác
 from app.services.chat.tooling import stream_with_tools
 from app.services.chat.trace import Trace
@@ -29,6 +30,7 @@ _background = ThreadPoolExecutor(max_workers=16, thread_name_prefix="chat-kb")  
 
 GATE_SUMMARY = {
     gatekeeper.IN_SCOPE: "Câu hỏi trong phạm vi, chuyển cho trợ lý",
+    gatekeeper.PROJECTION_CLARIFY: "Cần xác nhận dữ kiện dự phóng",
     gatekeeper.SMALLTALK: "Chào hỏi xã giao",
     gatekeeper.OFFTOPIC: "Ngoài phạm vi hỗ trợ",
     gatekeeper.INJECTION: "Yêu cầu thao túng chatbot, từ chối",
@@ -152,6 +154,7 @@ def build_chat_graph(
             return {"messages": [reply]}
 
         attached = has_attachments(history)
+        model_history = clarify_projection_replies(history)
         latest = next((message_text(m) for m in reversed(history) if isinstance(m, HumanMessage)), "")
         kb_future = _background.submit(retrieve_knowledge, retriever, history) if retriever is not None else None
 
@@ -162,13 +165,13 @@ def build_chat_graph(
                 step = trace.start("analyze", "Phân tích câu hỏi")
                 with llm_step(turn, "phan_loai"):
                     category = gatekeeper.classify(
-                        decision_llm if decision_llm is not None else llm, history,
+                        decision_llm if decision_llm is not None else llm, model_history,
                         fallback=llm if decision_llm is not None else None,
                     )
                 trace.finish(step, summary=GATE_SUMMARY[category])
             if category == gatekeeper.PROFANITY:
                 raise gatekeeper.BlockedMessage("PROFANITY")
-            if category != gatekeeper.IN_SCOPE:
+            if category not in (gatekeeper.IN_SCOPE, gatekeeper.PROJECTION_CLARIFY):
                 if category == gatekeeper.INJECTION:
                     # Thu thập mẫu prompt injection để bổ sung dấu hiệu nhận biết (gatekeeper.INJECTION_SIGNALS).
                     logger.warning("PROMPT_INJECTION text=%r", latest[:500])
@@ -187,16 +190,22 @@ def build_chat_graph(
                 )
 
             # Bước 3: Agent CTU tự quyết dùng lịch sử / kiến thức bổ sung / tra tài liệu / tính toán / tìm web.
-            tools: list = list(MATH_TOOLS)
-            if documents:
-                search = DocumentSearch(retriever, documents)
-                tools.append(search.as_tool())
-            if web_enabled:
-                web = WebSearchSession()
-                tools.append(web_tool(web))
-            system = build_agent_prompt(documents, kb_hits, attached, web=web is not None, english=is_english(latest))
-            messages = [SystemMessage(content=system), *build_llm_history(history)]
-            can_use_tools = getattr(llm, "supports_tools", False)
+            projection_clarify = category == gatekeeper.PROJECTION_CLARIFY
+            tools: list = []
+            if not projection_clarify:
+                tools.extend(MATH_TOOLS)
+                if documents:
+                    search = DocumentSearch(retriever, documents)
+                    tools.append(search.as_tool())
+                if web_enabled:
+                    web = WebSearchSession()
+                    tools.append(web_tool(web))
+            system = build_agent_prompt(
+                documents, kb_hits, attached, web=web is not None,
+                english=is_english(latest), projection_clarify=projection_clarify,
+            )
+            messages = [SystemMessage(content=system), *build_llm_history(model_history)]
+            can_use_tools = bool(tools) and getattr(llm, "supports_tools", False)
 
             def run(msgs: list[BaseMessage], use_tools: bool) -> str:
                 collected: list[str] = []

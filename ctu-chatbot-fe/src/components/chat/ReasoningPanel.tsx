@@ -8,7 +8,7 @@ type Props = {
   steps: TraceStep[]
   /** Bot đang trả lời: header hiện thời gian + bước đang chạy; xong thì chỉ còn "Xem chi tiết ⌄" */
   pending: boolean
-  /** Chữ đầu tiên đã hiện: đồng hồ dừng ở thời gian chờ (khớp số dưới tin khi xong) */
+  /** Chữ đầu tiên đã hiện: ẩn đồng hồ (thời gian chờ hiện dưới tin khi xong) */
   answering?: boolean
   queuePosition?: number
 }
@@ -31,15 +31,14 @@ const TOOL_ICON: Record<string, IconName> = {
 const stepIcon = (step: TraceStep): IconName =>
   step.kind === 'tool' ? TOOL_ICON[step.tool ?? ''] ?? 'settings' : STEP_ICON[step.kind] ?? 'info'
 
-function Elapsed({ stopped }: { stopped: boolean }) {
+function Elapsed() {
   const { t } = useI18n()
   const [startedAt] = useState(() => performance.now())
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
-    if (stopped) return // giữ số cuối cùng (lệch tối đa 0,1 s)
     const interval = setInterval(() => setSeconds((performance.now() - startedAt) / 1000), 100)
     return () => clearInterval(interval)
-  }, [startedAt, stopped])
+  }, [startedAt])
   return (
     <span className="flex-none font-mono text-xs tabular-nums text-muted" title={t('reason.elapsed')}>
       {formatSeconds(seconds)}
@@ -159,7 +158,7 @@ export default function ReasoningPanel({ steps, pending, answering = false, queu
       >
         {pending ? (
           <>
-            <Elapsed stopped={answering} />
+            {!answering && <Elapsed />}
             <span role="status" aria-live="polite" className="inline-flex min-w-0 items-center">
               {queuePosition != null ? (
                 <span className="text-[13px] text-muted">{t('chat.queued')} {queuePosition}</span>

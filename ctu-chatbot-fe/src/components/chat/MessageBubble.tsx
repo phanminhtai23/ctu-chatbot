@@ -206,7 +206,8 @@ export default function MessageBubble({ message, onReport, onOpenReference, acti
     <div className="chat-message relative flex w-full min-w-0 flex-col items-start">
       <div className="w-full min-w-0">
         {/* Timeline suy luận: lúc đang trả lời hiện bước đang chạy; trả lời xong thu lại thành "Xem chi tiết ⌄". */}
-        {(message.pending || (message.trace && message.trace.length > 0)) && (
+        {/* Câu trả lời có sẵn (không có bước nào) đang hiện chữ thì không cần dòng chờ nữa. */}
+        {((message.pending && !(message.content && !message.trace?.length)) || (message.trace && message.trace.length > 0)) && (
           <div className={message.pending ? 'mb-2' : 'mb-1'}>
             <ReasoningPanel
               steps={message.trace ?? []}

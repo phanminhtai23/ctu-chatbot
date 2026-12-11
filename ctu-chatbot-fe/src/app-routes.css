@@ -661,8 +661,22 @@
   position: absolute;
   top: 30px;
   bottom: -6px;
-  left: 15px;
+  /* Tâm icon: px-2 của nút (8px) + nửa icon 22px (11px); trừ nửa bề rộng đường. */
+  left: calc(19px - 0.75px);
   width: 1.5px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+/* Máy có chuột: nút dưới tin nhắn của người gửi chỉ hiện khi rê chuột/đang dùng bàn phím; vẫn giữ chỗ để không xô lệch. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-user-actions {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .chat-message:hover .chat-user-actions,
+  .chat-user-actions:focus-within,
+  .chat-user-actions:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
 }

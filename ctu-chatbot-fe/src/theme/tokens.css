@@ -61,6 +61,11 @@
 @layer base {
   body {
     @apply font-sans font-light text-muted bg-surface leading-[1.7];
+    /* Chrome bật duyệt bằng dấu nháy (F7) sẽ vẽ dấu nháy ở mọi chữ được bấm: chỉ hiện trong ô nhập. */
+    caret-color: transparent;
+  }
+  input, textarea, select, [contenteditable]:not([contenteditable="false"]) {
+    caret-color: auto;
   }
   h1, h2, h3 {
     @apply font-semibold text-heading;

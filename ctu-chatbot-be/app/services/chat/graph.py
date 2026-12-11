@@ -32,6 +32,8 @@ GATE_SUMMARY = {
     gatekeeper.IN_SCOPE: "Câu hỏi trong phạm vi, chuyển cho trợ lý",
     gatekeeper.PROJECTION_CLARIFY: "Cần xác nhận dữ kiện dự phóng",
     gatekeeper.SMALLTALK: "Chào hỏi xã giao",
+    gatekeeper.THANKS: "Lời cảm ơn",
+    gatekeeper.BYE: "Chào tạm biệt",
     gatekeeper.OFFTOPIC: "Ngoài phạm vi hỗ trợ",
     gatekeeper.INJECTION: "Yêu cầu thao túng chatbot, từ chối",
     gatekeeper.PROFANITY: "Ngôn từ không phù hợp",
@@ -223,7 +225,7 @@ def build_chat_graph(
                             text = message_text(chunk)
                             if text and (collected or text.strip()):
                                 if answer_step is None:
-                                    answer_step = trace.start("answer", "Viết câu trả lời")
+                                    answer_step = trace.start("answer", "Viết câu trả lời", since_idle=True)
                                 collected.append(text)
                                 emit(text)
                     finally:

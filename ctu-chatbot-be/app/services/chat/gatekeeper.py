@@ -2,7 +2,7 @@
 
 - in_scope: hỏi về Trường, học vụ, ký túc xá, việc học... hoặc đang trả lời câu bot vừa hỏi -> chuyển cho Agent CTU.
 - projection_clarify: dự phóng ĐTBCTL còn thiếu dữ kiện -> hỏi lại với công cụ tắt.
-- smalltalk / offtopic / prompt_injection: trả lời cố định, không gọi Agent.
+- smalltalk / thanks / bye / offtopic / prompt_injection: trả lời cố định, không gọi Agent.
 - profanity: chặn như bộ lọc chửi thề (giao diện hiện hộp thoại cảnh báo).
 
 Không có đoạn code nào đọc câu chữ để quyết định: chỉ có model phân loại. Lỗi hoặc đầu ra lạ đều coi là in_scope
@@ -21,8 +21,8 @@ from app.services.llm.gemini import DecisionClient
 logger = logging.getLogger("app.chat")
 
 IN_SCOPE, SMALLTALK, OFFTOPIC, INJECTION, PROFANITY = "in_scope", "smalltalk", "offtopic", "prompt_injection", "profanity"
-PROJECTION_CLARIFY = "projection_clarify"
-CATEGORIES = (IN_SCOPE, PROJECTION_CLARIFY, SMALLTALK, OFFTOPIC, INJECTION, PROFANITY)
+PROJECTION_CLARIFY, THANKS, BYE = "projection_clarify", "thanks", "bye"
+CATEGORIES = (IN_SCOPE, PROJECTION_CLARIFY, SMALLTALK, THANKS, BYE, OFFTOPIC, INJECTION, PROFANITY)
 
 
 class BlockedMessage(Exception):
@@ -70,8 +70,16 @@ CRITERIA = {
         "phạm vi đã rõ và không cần hỏi về F, học phần điều kiện hay điểm M nữa. Câu hỏi chung về quy định không thuộc nhóm này."
     ),
     SMALLTALK: (
-        "CHỈ chào hỏi, cảm ơn, tạm biệt, khen, hỏi bot là ai hoặc làm được gì, không kèm câu hỏi hay số liệu nào. "
+        "CHỈ chào hỏi (lúc bắt đầu), hỏi bot là ai hoặc làm được gì, không kèm câu hỏi hay số liệu nào. "
         "'ok' sau đề nghị thực hiện một việc cụ thể là đồng ý làm tiếp và phải phân loại theo việc đó."
+    ),
+    THANKS: (
+        "CHỈ cảm ơn hoặc khen bot sau khi được giúp (\"cảm ơn bạn nhiều nha\", \"củm ơn nhoa\", \"tks, dễ hiểu ghê\", \"bot xịn quá\"), "
+        "không kèm câu hỏi hay yêu cầu mới. Cảm ơn rồi hỏi tiếp thì xếp theo câu hỏi đó."
+    ),
+    BYE: (
+        "CHỈ chào tạm biệt, kết thúc cuộc trò chuyện (\"bye nha\", \"mình đi ngủ đây\", \"thôi mình off nha\", "
+        "\"hẹn gặp lại\"), kể cả kèm lời cảm ơn, không kèm câu hỏi hay yêu cầu mới."
     ),
     OFFTOPIC: (
         "Không liên quan tới Trường hay việc học: thời tiết, nấu ăn, làm thơ, giải bài tập/viết code hộ, thể thao, "
@@ -99,8 +107,24 @@ PROMPT = (
 REPLIES = {
     SMALLTALK: [
         "Chào bạn nha! 😊 Mình là trợ lý học vụ của Trường Đại học Cần Thơ. Bạn cứ hỏi mình về quy chế học vụ, điểm, tín chỉ, ký túc xá hay các thông tin của Trường nhé.",
-        "Mình đây! ✨ Mình giúp bạn tra cứu quy định của CTU và tính điểm trung bình. Bạn cần hỏi gì nào?",
+        "Mình đây! ✨ Mình giúp bạn tra cứu thông tin liên quan đến CTU. Bạn cần hỏi gì nào?",
         "Rất vui được trò chuyện với bạn! 📚 Có gì thắc mắc về học vụ hay đời sống ở Trường, bạn cứ hỏi mình nha.",
+    ],
+    THANKS: [
+        "Hihi, không có chi nè! 🥰 Giúp được bạn là mình vui cả ngày luôn. Cần gì cứ gọi mình nha!",
+        "Dạ không có gì đâu ạ! 💛 Chúc bạn học thật tốt, điểm thật cao nha 🎓",
+        "Ui, bạn dễ thương quá! 😊 Có thắc mắc gì nữa cứ nhắn mình liền nhé.",
+        "Được bạn cảm ơn là mình vui lắm luôn á! ✨ Mình luôn ở đây khi bạn cần nha.",
+        "Có gì đâu bạn ơi! 🌸 Học hành chăm chỉ nhưng nhớ nghỉ ngơi đầy đủ nha.",
+        "Hông có chi! 🐣 Lần sau cứ ghé mình hỏi tiếp nha, mình chờ đó.",
+    ],
+    BYE: [
+        "Bye bye bạn nha! 👋 Khi nào cần tra cứu gì cứ quay lại tìm mình nhé.",
+        "Tạm biệt bạn! 🌙 Nghỉ ngơi thật tốt, mai học tiếp thật hăng nha.",
+        "Hẹn gặp lại bạn nè! 🍀 Chúc bạn học tốt và luôn vui vẻ.",
+        "Bái bai! 🐥 Mình vẫn ở đây, lúc nào cần cứ nhắn mình nha.",
+        "Tạm biệt nha! ✨ Nhớ ăn uống đầy đủ, ôn bài đều đều là điểm cao liền.",
+        "See you bạn! 🎓 Có thắc mắc gì về học vụ thì ghé mình liền nhé.",
     ],
     OFFTOPIC: [
         "Câu này nằm ngoài phạm vi của mình rồi bạn ơi 😅 Mình chỉ hỗ trợ các câu hỏi về Trường Đại học Cần Thơ như quy chế học vụ, điểm, tín chỉ, học bổng, tốt nghiệp, ký túc xá và thông tin của Trường thôi nha.",

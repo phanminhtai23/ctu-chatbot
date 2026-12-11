@@ -12,7 +12,8 @@ from app.services.chat.graph import now_iso
 from app.services.chat.text import message_text
 
 
-CACHED_DELAY_SECONDS = (1.0, 3.0)  # câu trả lời có sẵn cũng "trả lời" mất 1-3 giây để trông như bot đang gõ
+CACHED_DELAY_SECONDS = (0.6, 1.0)  # câu trả lời có sẵn hiện trong 0,6-1 giây: vẫn có hiệu ứng gõ nhưng không bắt chờ
+CACHED_FIRST_TOKEN_SECONDS = 0.3  # câu bắt bằng code: chữ đầu hiện sau 0,3 s, giao diện hiện đúng số này
 _sleep = time.sleep  # test thay bằng hàm không làm gì
 
 
@@ -171,6 +172,7 @@ def cached_turn(
     hit: suggested.SuggestedAnswer,
     duration: float | None = None,
     author_name: str | None = None,
+    first_token: float | None = CACHED_FIRST_TOKEN_SECONDS,
 ) -> tuple[ChatMessage, ChatMessage]:
     """Trả lời câu hỏi gợi ý bằng câu trả lời có sẵn: KHÔNG gọi LLM, embedding hay công cụ.
 
@@ -184,6 +186,7 @@ def cached_turn(
         additional_kwargs={
             "created_at": now_iso(),
             "duration_seconds": round(duration, 1) if duration is not None else None,
+            "first_token_seconds": round(first_token, 1) if first_token is not None else None,
             "retrieved": [],
             "sources": list(hit.sources),
             "tools": [],
@@ -199,11 +202,13 @@ def stream_cached_turn(
 ) -> Generator[dict, None, None]:
     """Như cached_turn nhưng trả các sự kiện giống stream_turn (user_message, nhiều token, done) để FE không phải khác đi."""
     duration = random.uniform(*CACHED_DELAY_SECONDS)
-    user_msg, bot_msg = cached_turn(graph, conversation_id, text, hit, duration, author_name)
-    yield {"type": "user_message", "message": user_msg}
     pieces = suggested.chunks(hit.answer)
-    for piece in pieces:
-        _sleep(duration / len(pieces))  # rải đều trong 1-3 giây, giống đang stream thật
+    first_token = CACHED_FIRST_TOKEN_SECONDS
+    user_msg, bot_msg = cached_turn(graph, conversation_id, text, hit, duration, author_name, first_token)
+    yield {"type": "user_message", "message": user_msg}
+    for index, piece in enumerate(pieces):
+        # Chữ đầu sau đúng 0,3 s, phần còn lại rải đều cho tới hết 0,6-1 giây, giống đang stream thật.
+        _sleep(first_token if index == 0 else max(0.0, duration - first_token) / max(1, len(pieces) - 1))
         yield {"type": "token", "text": piece}
     yield {"type": "done", "message": bot_msg}
 

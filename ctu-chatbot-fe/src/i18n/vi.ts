@@ -650,7 +650,7 @@ const vi = {
   'chat.copy': 'Sao chép',
   'chat.copyMessage': 'Sao chép tin nhắn',
   'chat.messageSentAt': 'Ngày giờ gửi',
-  'chat.sentAt': 'Đã gửi lúc {time}',
+  'chat.sentAt': 'Đã gửi lúc:\n{time}',
   'chat.copiedMessage': 'Đã sao chép',
   'chat.copyFailed': 'Không sao chép được. Vui lòng thử lại.',
   'ref.title': 'Tham chiếu văn bản quy định',

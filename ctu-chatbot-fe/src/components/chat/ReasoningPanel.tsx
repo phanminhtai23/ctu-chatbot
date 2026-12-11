@@ -8,6 +8,8 @@ type Props = {
   steps: TraceStep[]
   /** Bot đang trả lời: header hiện thời gian + bước đang chạy; xong thì chỉ còn "Xem chi tiết ⌄" */
   pending: boolean
+  /** Chữ đầu tiên đã hiện: đồng hồ dừng ở thời gian chờ (khớp số dưới tin khi xong) */
+  answering?: boolean
   queuePosition?: number
 }
 
@@ -29,14 +31,15 @@ const TOOL_ICON: Record<string, IconName> = {
 const stepIcon = (step: TraceStep): IconName =>
   step.kind === 'tool' ? TOOL_ICON[step.tool ?? ''] ?? 'settings' : STEP_ICON[step.kind] ?? 'info'
 
-function Elapsed() {
+function Elapsed({ stopped }: { stopped: boolean }) {
   const { t } = useI18n()
   const [startedAt] = useState(() => performance.now())
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
+    if (stopped) return // giữ số cuối cùng (lệch tối đa 0,1 s)
     const interval = setInterval(() => setSeconds((performance.now() - startedAt) / 1000), 100)
     return () => clearInterval(interval)
-  }, [startedAt])
+  }, [startedAt, stopped])
   return (
     <span className="flex-none font-mono text-xs tabular-nums text-muted" title={t('reason.elapsed')}>
       {formatSeconds(seconds)}
@@ -135,7 +138,7 @@ function StepItem({ step, last }: { step: TraceStep; last: boolean }) {
 }
 
 /** Timeline suy luận của một câu trả lời: bot đang làm bước nào, gọi công cụ gì với tham số gì, ra kết quả gì. */
-export default function ReasoningPanel({ steps, pending, queuePosition }: Props) {
+export default function ReasoningPanel({ steps, pending, answering = false, queuePosition }: Props) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const listId = useId()
@@ -156,7 +159,7 @@ export default function ReasoningPanel({ steps, pending, queuePosition }: Props)
       >
         {pending ? (
           <>
-            <Elapsed />
+            <Elapsed stopped={answering} />
             <span role="status" aria-live="polite" className="inline-flex min-w-0 items-center">
               {queuePosition != null ? (
                 <span className="text-[13px] text-muted">{t('chat.queued')} {queuePosition}</span>

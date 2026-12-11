@@ -188,9 +188,17 @@ export default function Composer({
       <div
         className="chat-composer-glass relative box-border flex w-full max-w-[860px] min-w-0 flex-col gap-1 p-2.5 sm:gap-1.5"
         onMouseDown={(e) => {
+          if (!(e.target instanceof Element)) return
           // Keep the toolbar in place between pressing a button and its click on touch devices.
-          if (layout.current?.hasAttribute('data-editing') && e.target instanceof Element && e.target.closest('button')) {
+          if (layout.current?.hasAttribute('data-editing') && e.target.closest('button')) {
             e.preventDefault()
+            return
+          }
+          // Bấm vào phần trống của khung (viền, khoảng đệm) thì đưa con trỏ vào ô nhập,
+          // thay vì để trình duyệt đặt dấu nháy lạc ngoài ô nhập.
+          if (!e.target.closest('textarea, button, a, input, li, [role="group"]')) {
+            e.preventDefault()
+            input.current?.focus()
           }
         }}
       >

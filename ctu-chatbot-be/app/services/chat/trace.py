@@ -72,6 +72,7 @@ class Trace:
         self._emit = emit
         self._started: dict[str, float] = {}
         self._thinking: dict | None = None
+        self._idle_since = time.monotonic()  # lúc bước gần nhất kết thúc (hoặc lúc bắt đầu lượt)
         self.document_labels = document_labels or {}
 
     def _send(self, step: dict) -> None:
@@ -81,12 +82,13 @@ class Trace:
             except Exception:  # noqa: BLE001 - mất một sự kiện hiển thị không được làm hỏng lượt chat
                 logger.warning("Không gửi được bước suy luận", exc_info=True)
 
-    def start(self, kind: str, label: str, **fields) -> dict:
+    def start(self, kind: str, label: str, *, since_idle: bool = False, **fields) -> dict:
+        """since_idle: tính giờ từ lúc bước trước kết thúc, để bước gồm cả thời gian chờ model."""
         if kind != "think":
             self.end_thought()
         step = {"id": f"s{len(self.steps) + 1}", "kind": kind, "label": label, "status": "running", "ms": None, **fields}
         self.steps.append(step)
-        self._started[step["id"]] = time.monotonic()
+        self._started[step["id"]] = self._idle_since if since_idle else time.monotonic()
         self._send(step)
         return step
 
@@ -96,6 +98,7 @@ class Trace:
         began = self._started.pop(step["id"], None)
         if began is not None:
             step["ms"] = int((time.monotonic() - began) * 1000)
+        self._idle_since = time.monotonic()
         self._send(step)
         return step
 

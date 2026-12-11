@@ -8,16 +8,17 @@ Kết quả trả về dưới dạng `SuggestedAnswer` nên đi chung đường
 import random
 import re
 
+from app.services.chat import gatekeeper
 from app.services.chat.moderation import fold
 from app.services.chat.suggested import SuggestedAnswer
 
 _TAIL = r"(?:\s+(?:ban|bot|chatbot|ad|admin|oi|a|ah|nha|nhe|nhen|ne|day|em|anh|chi|moi nguoi|cac ban|ca nha|vay|the|nhi|ha))*"
 
 _PATTERNS: dict[str, re.Pattern[str]] = {
-    "bye": re.compile(rf"^(?:bye(?: bye)?|bai bai|tam biet|hen gap lai|goodbye|good bye|see you|chao tam biet){_TAIL}$"),
+    "bye": re.compile(rf"^(?:bye(?: bye)?|bb|bai bai|bai|pai pai|tam biet|hen gap lai|goodbye|good bye|see you|see ya|chao tam biet|di ngu day|minh di ngu day|off nha|minh off nha|thoi minh off)(?:\s+(?:nha|nhe|nhoa|nghen|ne|ban|bot|nhe ban))*{_TAIL}$"),
     "thanks": re.compile(
-        r"^(?:cam on|thanks?|thank you|tks|thx|ty)"
-        r"(?:\s+(?:ban|bot|chatbot|nhieu|rat nhieu|nha|nhe|a|ah|nhen|so much|you|em|ad|admin))*$"
+        r"^(?:(?:cam|cum|kam|kum) on|camon|cmon|cam ou|thanks?|thank you|thank u|tks|thx|ty|cam on nhieu)"
+        r"(?:\s+(?:ban|bot|chatbot|nhieu|rat nhieu|nha|nhe|nhoa|nghen|nhen|ne|a|ah|so much|you|em|ad|admin|nhiu|lam|ha))*$"
     ),
     "greeting": re.compile(
         rf"^(?:xin )?(?:chao|hi+|hello+|helo|hey+|alo|hallo|hola|yo|he lo|good (?:morning|afternoon|evening))"
@@ -51,22 +52,8 @@ _REPLIES: dict[str, list[str]] = {
         "Xin chào! Rất vui được gặp bạn. Bạn cứ đặt câu hỏi về quy chế học vụ của Trường nhé 😄",
         "Hế lô! 🎓 Mình sẵn sàng rồi, bạn hỏi đi!",
     ],
-    "thanks": [
-        "Không có chi bạn nhé! 😊 Cần hỏi thêm gì về học vụ cứ nhắn mình.",
-        "Rất vui vì giúp được bạn! Có thắc mắc nào nữa thì cứ hỏi mình nha.",
-        "Dạ không có gì ạ! 💛 Bạn cần tra cứu thêm gì thì cứ nói mình nhé.",
-        "Giúp được bạn là mình vui rồi! 🌈 Còn gì thắc mắc thì hỏi tiếp nha.",
-        "Đừng khách sáo nha bạn ơi! Mình luôn ở đây khi bạn cần.",
-        "Có gì đâu bạn! Chúc bạn học tốt, điểm cao nhé 🎯",
-    ],
-    "bye": [
-        "Tạm biệt bạn! 👋 Khi nào cần tra cứu quy chế học vụ cứ quay lại nhé.",
-        "Hẹn gặp lại bạn! Chúc bạn học tốt và điểm cao nha 🎓",
-        "Bye bye bạn! 🌸 Có thắc mắc gì mình luôn ở đây.",
-        "Chào bạn nhé, chúc bạn một ngày thật vui! ☀️",
-        "Hẹn gặp lại! Nhớ ăn uống đầy đủ và ôn bài đều đặn nha 🍀",
-        "Tạm biệt! Khi nào cần mình cứ ghé lại, mình không đi đâu cả 😄",
-    ],
+    "thanks": list(gatekeeper.REPLIES[gatekeeper.THANKS]),  # chung bộ câu với nhóm "thanks" của bộ lọc LLM
+    "bye": list(gatekeeper.REPLIES[gatekeeper.BYE]),  # chung bộ câu với nhóm "bye" của bộ lọc LLM
     "who": [
         "Mình là chatbot học vụ của Trường Đại học Cần Thơ 🤖 Mình trả lời các câu hỏi về quy chế học vụ và các quy định khác của Trường, có thể giúp tính điểm trung bình, kèm trích dẫn Điều khoản.",
         "Mình là trợ lý ảo giúp sinh viên CTU tra cứu quy chế học vụ 📘 Hỏi mình về điểm, tín chỉ, cảnh báo học tập, học bổng, tốt nghiệp... mình sẽ trả lời kèm Điều khoản liên quan.",

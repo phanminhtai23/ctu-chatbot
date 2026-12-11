@@ -129,3 +129,38 @@ def test_admin_sees_spam_and_profanity_counts_per_user(client, auth_headers, adm
     assert row["profanity_count"] == 3 and row["spam_count"] == 2
     detail = client.get(f"/api/v1/admin/users/{row['id']}", headers=admin_headers).json()
     assert detail["profanity_count"] == 3 and detail["spam_count"] == 2
+
+
+def test_thanks_uses_the_gatekeeper_replies():
+    from app.services.chat import gatekeeper
+
+    hit = smalltalk.lookup("tks bạn")
+    assert hit is not None and hit.id == "smalltalk:thanks"
+    assert hit.answer in gatekeeper.REPLIES[gatekeeper.THANKS]
+
+
+def test_streamed_canned_reply_records_wait_time(monkeypatch):
+    """Câu trả lời có sẵn cũng có thời gian chờ để giao diện hiện đồng hồ dưới tin."""
+    import uuid
+
+    from app.services.chat import service
+
+    class Graph:
+        def update_state(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(service, "_sleep", lambda _s: None)
+    monkeypatch.setattr(service.random, "uniform", lambda a, b: 2.0)
+    hit = smalltalk.lookup("cảm ơn bạn")
+    events = list(service.stream_cached_turn(Graph(), uuid.uuid4(), "cảm ơn bạn", hit))
+    done = events[-1]["message"]
+    assert done.first_token_seconds == 0.3
+
+
+@pytest.mark.parametrize("text", ["bye nha", "tạm biệt bạn", "bb", "mình đi ngủ đây", "hẹn gặp lại nhé", "see ya"])
+def test_bye_uses_the_gatekeeper_replies(text):
+    from app.services.chat import gatekeeper
+
+    hit = smalltalk.lookup(text)
+    assert hit is not None and hit.id == "smalltalk:bye"
+    assert hit.answer in gatekeeper.REPLIES[gatekeeper.BYE]

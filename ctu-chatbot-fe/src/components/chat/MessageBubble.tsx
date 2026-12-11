@@ -96,7 +96,7 @@ function MessageTimeButton({ iso, align }: { iso: string; align: 'start' | 'end'
         <time
           id={id}
           dateTime={iso}
-          className={`chat-glass-panel absolute bottom-full z-10 mb-1 w-max max-w-[90vw] rounded-xl px-3 py-1.5 text-xs text-heading ${align === 'end' ? 'right-0' : 'left-0'}`}
+          className={`chat-glass-panel absolute bottom-full z-10 mb-1 w-max max-w-[90vw] whitespace-pre-line rounded-xl px-3 py-1.5 text-xs text-heading ${align === 'end' ? 'right-0' : 'left-0'}`}
         >
           {fillTemplate(t('chat.sentAt'), { time: formatDate(iso) })}
         </time>
@@ -187,7 +187,7 @@ export default function MessageBubble({ message, onReport, onOpenReference, acti
             {message.content}
           </div>
         )}
-        <div className="relative flex items-center gap-0.5">
+        <div className="chat-user-actions relative flex items-center gap-0.5">
           {message.content && <CopyMessageButton content={message.content} />}
           {message.created_at && <MessageTimeButton iso={message.created_at} align="end" />}
         </div>
@@ -208,7 +208,12 @@ export default function MessageBubble({ message, onReport, onOpenReference, acti
         {/* Timeline suy luận: lúc đang trả lời hiện bước đang chạy; trả lời xong thu lại thành "Xem chi tiết ⌄". */}
         {(message.pending || (message.trace && message.trace.length > 0)) && (
           <div className={message.pending ? 'mb-2' : 'mb-1'}>
-            <ReasoningPanel steps={message.trace ?? []} pending={Boolean(message.pending)} queuePosition={message.queuePosition} />
+            <ReasoningPanel
+              steps={message.trace ?? []}
+              pending={Boolean(message.pending)}
+              answering={Boolean(message.content)}
+              queuePosition={message.queuePosition}
+            />
           </div>
         )}
         {message.content && (

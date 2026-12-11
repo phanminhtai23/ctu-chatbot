@@ -65,7 +65,7 @@ def _ask(graph, text, thread="t", **configurable):
     return out["messages"][-1]
 
 
-@pytest.mark.parametrize("category", [gatekeeper.SMALLTALK, gatekeeper.OFFTOPIC, gatekeeper.INJECTION])
+@pytest.mark.parametrize("category", [gatekeeper.SMALLTALK, gatekeeper.THANKS, gatekeeper.BYE, gatekeeper.OFFTOPIC, gatekeeper.INJECTION])
 def test_non_scope_messages_get_a_fixed_reply_without_the_agent(monkeypatch, category):
     llm = ScriptedAgent(category=category)
     graph, session, _ = _graph(llm, monkeypatch)
@@ -321,3 +321,26 @@ def test_project_gpa_rejects_impossible_numbers(args):
     from app.services.tools.calculator import project_gpa_text
 
     assert project_gpa_text(*args).startswith("LỖI")
+
+
+def test_answer_step_counts_wait_since_previous_step(monkeypatch):
+    """Bước "Viết câu trả lời" tính cả thời gian chờ model trả chữ đầu tiên, không chỉ lúc in chữ."""
+    from app.services.chat import trace as trace_module
+
+    now = [100.0]
+    monkeypatch.setattr(trace_module.time, "monotonic", lambda: now[0])
+    trace = trace_module.Trace()
+    tool = trace.tool_start("calculate", {"expression": "1+1"})
+    now[0] = 101.0
+    trace.tool_end(tool, "2")
+    now[0] = 104.0  # model nghĩ 3 giây rồi mới trả chữ đầu tiên
+    answer = trace.start("answer", "Viết câu trả lời", since_idle=True)
+    now[0] = 104.5
+    trace.finish(answer)
+    assert tool["ms"] == 1000
+    assert answer["ms"] == 3500
+
+    other = trace.start("tool", "x")
+    now[0] = 105.0
+    trace.finish(other)
+    assert other["ms"] == 500  # bước thường vẫn tính từ lúc bắt đầu

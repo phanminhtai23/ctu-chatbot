@@ -136,7 +136,7 @@ def test_prod_startup_discovers_proxy_routes_and_checks_models(monkeypatch, capl
         monkeypatch.setattr(proxy_module.httpx, "get", http.get)
         with caplog.at_level(logging.INFO, logger="app.llm"), TestClient(FastAPI(lifespan=main.lifespan)):
             pass
-        assert proxy_module.gemini_capacity("chat-test") == (3, 15, 500)
+        assert proxy_module.gemini_quota() is None  # proxy bản cũ không có số đếm
 
     assert any(record.levelno == logging.INFO and "kết nối thành công | routes=3" in record.message
                for record in caplog.records)
@@ -163,6 +163,6 @@ def test_proxy_discovery_handles_unavailable_or_invalid_response(monkeypatch, ca
     with httpx.Client(transport=httpx.MockTransport(respond)) as http:
         monkeypatch.setattr(proxy_module.httpx, "get", http.get)
         proxy_module.log_proxy_routes()
-        assert proxy_module.gemini_capacity("chat-test") == (0, 0, 0)
+        assert proxy_module.gemini_quota() is None
 
     assert expected in caplog.text and "stub-proxy-token" not in caplog.text

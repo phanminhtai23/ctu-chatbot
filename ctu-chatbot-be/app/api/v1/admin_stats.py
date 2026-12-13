@@ -1,46 +1,35 @@
-from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
-from app.core.config import settings
 from app.db.session import get_db
-from app.models import UsageEvent
-from app.services.llm.proxy import gemini_capacity
+from app.services.llm.proxy import gemini_quota
 from app.services.usage import MAX_RANGE_DAYS, Granularity, compute_stats, stats_csv
 
 router = APIRouter(prefix="/admin/stats", tags=["admin"], dependencies=[Depends(require_admin)])
 
 
 @router.get("/gemini-quota")
-def gemini_quota(db: Session = Depends(get_db)) -> dict:
-    now = datetime.now(timezone.utc)
-    pacific = now.astimezone(ZoneInfo("America/Los_Angeles"))
-    day_start = pacific.replace(hour=0, minute=0, second=0, microsecond=0)
-    next_day = day_start + timedelta(days=1)
+def gemini_quota_usage() -> dict:
+    """Số request thật do proxy đếm (gồm cả các vòng gọi tool), theo từng model của route /gemini."""
+    quota = gemini_quota()
+    if quota is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="QUOTA_UNAVAILABLE")
+    route, day_reset_at = quota
 
-    def completed_since(start: datetime) -> int:
-        return db.scalar(select(func.count()).select_from(UsageEvent).where(
-            UsageEvent.cached.is_(False), UsageEvent.created_at >= start, UsageEvent.created_at <= now,
-        )) or 0
+    def window(used: int, per_project: int, remaining: int | None) -> dict:
+        return {"requests": used, "capacity": per_project * route.key_count or None, "remaining": remaining}
 
-    keys, rpm, rpd = gemini_capacity(settings.llm_model)
-    minute_start = now - timedelta(minutes=1)
-    day_start_utc = day_start.astimezone(timezone.utc)
-    minute = completed_since(minute_start)
-    day = completed_since(day_start_utc)
-    rpm_limit = keys * rpm
-    rpd_limit = keys * rpd
     return {
-        "model": settings.llm_model, "key_count": keys,
-        "rpm_per_project": rpm,
-        "rpd_per_project": rpd,
-        "minute": {"completed_chats": minute, "capacity": rpm_limit, "estimated_remaining": max(0, rpm_limit - minute)},
-        "day": {"completed_chats": day, "capacity": rpd_limit, "estimated_remaining": max(0, rpd_limit - day)},
-        "day_reset_at": next_day.astimezone(timezone.utc).isoformat(), "generated_at": now.isoformat(),
+        "key_count": route.key_count,
+        "models": [{
+            "model": item.model, "ready_keys": item.ready_keys,
+            "minute": window(item.requests_minute, item.rpm_per_project, item.remaining_minute),
+            "day": window(item.requests_today, item.rpd_per_project, item.remaining_today),
+        } for item in route.quotas],
+        "day_reset_at": day_reset_at.astimezone(timezone.utc).isoformat(),
     }
 
 

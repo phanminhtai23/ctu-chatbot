@@ -69,15 +69,14 @@ function queryString(q: StatsQuery): string {
 
 export const getStats = (q: StatsQuery): Promise<Stats> => apiFetch(`/api/v1/admin/stats?${queryString(q)}`)
 
+/** Số request proxy đã gửi trong một cửa sổ; capacity/remaining = null khi không đặt hạn mức. */
+export type QuotaWindow = { requests: number; capacity: number | null; remaining: number | null }
+
 export type GeminiQuota = {
-  model: string
   key_count: number
-  rpm_per_project: number
-  rpd_per_project: number
-  minute: { completed_chats: number; capacity: number; estimated_remaining: number }
-  day: { completed_chats: number; capacity: number; estimated_remaining: number }
+  /** ready_keys: số key gọi được ngay (không hết lượt, không đang nghỉ) */
+  models: { model: string; ready_keys: number; minute: QuotaWindow; day: QuotaWindow }[]
   day_reset_at: string
-  generated_at: string
 }
 
 export const getGeminiQuota = (): Promise<GeminiQuota> => apiFetch('/api/v1/admin/stats/gemini-quota')

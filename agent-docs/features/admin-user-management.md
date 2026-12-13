@@ -30,3 +30,8 @@ Admin quản lý user: xem thông tin, revoke account, xem activity log, xem req
 
 ### 2026-10-18: dung lượng file mỗi người dùng
 Danh sách người dùng có cột "Dung lượng" (đã dùng / hạn mức `USER_STORAGE_QUOTA_MB`), chi tiết người dùng có dòng dung lượng. Xem `user-file-storage.md`.
+
+### 2026-12-13: quota Gemini lấy số thật từ proxy
+- Thẻ "Quota Gemini hôm nay" trên dashboard hiện **từng model**: request/phút, request/ngày, còn lại, số key sẵn sàng. Trước đây ước tính theo lượt chat nên đếm thiếu (một câu hỏi gọi tool tốn nhiều request).
+- Số do proxy (`api-key-round-robin`) đếm theo từng cặp key + model và trả ở `GET /routes` (`quotas`, `day_reset_at`). BE chỉ đọc lại: `gemini_quota()` trong `app/services/llm/proxy.py`, API `GET /admin/stats/gemini-quota`; proxy tắt hoặc bản cũ → 503 `QUOTA_UNAVAILABLE`.
+- Chạm hạn mức ngày (`GEMINI_QUOTA_RPD_PER_PROJECT`) thì proxy cho cặp key + model đó nghỉ tới nửa đêm giờ Thái Bình Dương. Số đếm lưu ở volume `llm_proxy_data` (`docker-compose.prod.yml`) nên deploy lại không mất.

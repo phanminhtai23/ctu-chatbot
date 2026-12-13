@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 
 import httpx
 from google import genai
@@ -10,6 +11,19 @@ from app.core.config import settings
 logger = logging.getLogger("app.llm")
 
 
+class ProxyQuota(BaseModel):
+    """Hạn mức và số request của một model, cộng mọi key. `None` = không đặt trần."""
+
+    model: str
+    rpm_per_project: int
+    rpd_per_project: int
+    ready_keys: int
+    requests_minute: int
+    requests_today: int
+    remaining_minute: int | None
+    remaining_today: int | None
+
+
 class ProxyRoute(BaseModel):
     path: str
     models: list[str]
@@ -17,24 +31,30 @@ class ProxyRoute(BaseModel):
     key_count: int
     rpm_per_project: int
     rpd_per_project: int
+    quotas: list[ProxyQuota] = []
 
 
 class ProxyRoutes(BaseModel):
     routes: list[ProxyRoute]
+    day_reset_at: datetime | None = None
 
 
 def proxy_url(route: str) -> str:
     return f"{settings.proxy_llm_url.rstrip('/')}/{route.strip('/')}"
 
 
-def fetch_proxy_routes() -> list[ProxyRoute]:
+def _fetch_routes() -> ProxyRoutes:
     response = httpx.get(
         proxy_url("routes"),
         headers={"Authorization": f"Bearer {settings.proxy_llm_key}"},
         timeout=2,
     )
     response.raise_for_status()
-    return ProxyRoutes.model_validate_json(response.content).routes
+    return ProxyRoutes.model_validate_json(response.content)
+
+
+def fetch_proxy_routes() -> list[ProxyRoute]:
+    return _fetch_routes().routes
 
 
 def missing_proxy_models(routes: list[ProxyRoute]) -> list[tuple[str, str]]:
@@ -114,13 +134,15 @@ def proxy_error(exc: BaseException) -> tuple[int | None, int | None]:
     return None, None
 
 
-def gemini_capacity(model: str) -> tuple[int, int, int]:
+def gemini_quota() -> tuple[ProxyRoute, datetime] | None:
+    """Route /gemini kèm số request proxy đã đếm và giờ đặt lại quota ngày; None khi không đọc được."""
     if not settings.proxy_llm_key:
-        return 0, 0, 0
+        return None
     try:
-        for route in fetch_proxy_routes():
-            if route.path == "/gemini" and model.removeprefix("models/") in route.models:
-                return route.key_count, route.rpm_per_project, route.rpd_per_project
+        reply = _fetch_routes()
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-        pass
-    return 0, 0, 0
+        return None
+    route = next((item for item in reply.routes if item.path == "/gemini"), None)
+    if route is None or not route.quotas or reply.day_reset_at is None:
+        return None
+    return route, reply.day_reset_at

@@ -24,6 +24,8 @@ services:
       ENV: prod
       HOST: "0.0.0.0"
       PORT: "8001"
+    volumes:
+      - llm_proxy_data:/app/data  # số request trong ngày, giữ lại khi tạo lại container
     healthcheck:
       test:
         - CMD
@@ -74,6 +76,7 @@ services:
       start_period: 10m
 
 volumes:
+  llm_proxy_data:
   postgres_data:
   chroma_data:
   document_data:

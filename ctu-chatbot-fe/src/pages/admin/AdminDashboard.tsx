@@ -5,7 +5,7 @@ import Icon from '../../components/Icon'
 import { useFormatDate } from '../../hooks/useFormatDate'
 import { useI18n } from '../../i18n'
 import type { TranslationKey } from '../../i18n/vi'
-import { downloadStatsCsv, getGeminiQuota, getStats, type GeminiQuota, type Granularity, type Period, type Stats, type StatsQuery } from '../../lib/adminStats'
+import { downloadStatsCsv, getGeminiQuota, getStats, type GeminiQuota, type Granularity, type Period, type QuotaWindow, type Stats, type StatsQuery } from '../../lib/adminStats'
 import AdminLayout from './AdminLayout'
 
 const PRESETS = ['1', '7', '30', '90', '180', '365', '730', 'custom'] as const
@@ -117,6 +117,17 @@ function Mini({ label, value, hint }: { label: string; value: string; hint?: str
       <div className="mt-0.5 text-xl font-semibold tabular-nums text-heading">{value}</div>
       {hint && <div className="text-xs text-muted">{hint}</div>}
     </div>
+  )
+}
+
+function QuotaMini({ label, window }: { label: string; window: QuotaWindow }) {
+  const limited = window.capacity !== null && window.remaining !== null
+  return (
+    <Mini
+      label={label}
+      value={limited ? `${number(window.requests)} / ${number(window.capacity!)}` : number(window.requests)}
+      hint={limited ? `Còn ${number(window.remaining!)} request` : 'Không đặt hạn mức'}
+    />
   )
 }
 
@@ -274,15 +285,25 @@ export default function AdminDashboard() {
             </div>
           </Card>
         )}
-        <Card title="Quota Gemini ước tính" hint={quota ? `${quota.model} · ${number(quota.key_count)} key` : undefined}>
+        <Card title="Quota Gemini hôm nay" hint={quota ? `${number(quota.key_count)} key · Đặt lại ${formatDate(quota.day_reset_at)}` : undefined}>
           {quotaError && <p role="alert" className="text-sm">Không tải được quota Gemini. Hệ thống sẽ thử lại.</p>}
           {quota && (
             <>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Mini label="Đã dùng / phút" value={`${number(quota.minute.completed_chats)} / ${number(quota.minute.capacity)}`} hint={quota.minute.capacity ? `${percent(quota.minute.completed_chats / quota.minute.capacity)} đã sử dụng` : 'Chưa có hạn mức'} />
-                <Mini label="Đã dùng / ngày" value={`${number(quota.day.completed_chats)} / ${number(quota.day.capacity)}`} hint={`${quota.day.capacity ? `${percent(quota.day.completed_chats / quota.day.capacity)} đã sử dụng` : 'Chưa có hạn mức'} · Đặt lại ${formatDate(quota.day_reset_at)}`} />
+              <div className="flex flex-col gap-4">
+                {quota.models.map((m) => (
+                  <div key={m.model}>
+                    <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
+                      <span className="font-semibold text-heading">{m.model}</span>
+                      <span className="text-xs text-muted">{number(m.ready_keys)} / {number(quota.key_count)} key sẵn sàng</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <QuotaMini label="Request / phút" window={m.minute} />
+                      <QuotaMini label="Request / ngày" window={m.day} />
+                    </div>
+                  </div>
+                ))}
               </div>
-              <p className="mb-0 mt-3 text-xs leading-relaxed text-muted">Ước tính từ lượt chat hoàn tất, giả sử mỗi key thuộc một project. Số thực tế có thể khác do lượt gọi lại, lượt lỗi và các ứng dụng khác.</p>
+              <p className="mb-0 mt-3 text-xs leading-relaxed text-muted">Đếm từng request đã gửi tới Google, gồm cả các lần gọi công cụ. Hạn mức giả sử mỗi key thuộc một project; key dùng thêm ở nơi khác không được tính.</p>
             </>
           )}
         </Card>

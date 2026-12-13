@@ -25,21 +25,34 @@ def add_events(db, user, *when):
     db.commit()
 
 
-def test_gemini_quota_uses_completed_noncached_chats_and_requires_admin(client, admin_headers, auth_headers, session_factory):
-    from sqlalchemy import select
+def test_gemini_quota_reports_requests_counted_by_the_proxy(client, admin_headers, auth_headers, monkeypatch):
+    from app.services.llm import proxy
 
-    assert client.get('/api/v1/admin/stats/gemini-quota', headers=auth_headers).status_code == 403
-    now = datetime.now(timezone.utc)
-    with session_factory() as db:
-        user = db.scalar(select(User).where(User.email == 'admin@student.ctu.edu.vn'))
-        db.add(UsageEvent(user_id=user.id, cached=False, created_at=now - timedelta(seconds=5)))
-        db.add(UsageEvent(user_id=user.id, cached=True, created_at=now - timedelta(seconds=5)))
-        db.commit()
-    quota = client.get('/api/v1/admin/stats/gemini-quota', headers=admin_headers).json()
-    assert quota['minute']['completed_chats'] == 1
-    assert quota['minute']['capacity'] == quota['key_count'] * quota['rpm_per_project']
-    assert quota['day']['completed_chats'] >= 1
-    assert datetime.fromisoformat(quota['day_reset_at']) > now
+    url = '/api/v1/admin/stats/gemini-quota'
+    monkeypatch.setattr(settings, "proxy_llm_key", "stub-proxy-token")
+    reply = {"day_reset_at": "2026-12-14T00:00:00-08:00", "routes": [{
+        "path": "/gemini", "models": ["a", "b"], "default_model": "a", "key_count": 10,
+        "rpm_per_project": 15, "rpd_per_project": 500,
+        "quotas": [
+            {"model": "a", "rpm_per_project": 15, "rpd_per_project": 500, "ready_keys": 10,
+             "requests_minute": 2, "requests_today": 40, "remaining_minute": 148, "remaining_today": 4960},
+            {"model": "b", "rpm_per_project": 5, "rpd_per_project": 0, "ready_keys": 3,
+             "requests_minute": 1, "requests_today": 7, "remaining_minute": 49, "remaining_today": None},
+        ],
+    }]}
+    monkeypatch.setattr(proxy, "_fetch_routes", lambda: proxy.ProxyRoutes.model_validate(reply))
+    assert client.get(url, headers=auth_headers).status_code == 403
+    assert client.get(url, headers=admin_headers).json() == {
+        "key_count": 10, "day_reset_at": "2026-12-14T08:00:00+00:00",
+        "models": [
+            {"model": "a", "ready_keys": 10, "minute": {"requests": 2, "capacity": 150, "remaining": 148},
+             "day": {"requests": 40, "capacity": 5000, "remaining": 4960}},
+            {"model": "b", "ready_keys": 3, "minute": {"requests": 1, "capacity": 50, "remaining": 49},
+             "day": {"requests": 7, "capacity": None, "remaining": None}},
+        ],
+    }
+    reply["routes"][0]["quotas"] = []  # proxy bản cũ chưa đếm
+    assert client.get(url, headers=admin_headers).status_code == 503
 
 
 @pytest.fixture()

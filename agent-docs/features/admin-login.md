@@ -23,5 +23,5 @@ Admin đăng nhập bằng username/password (tạo mặc định sẵn — khô
 
 ### 2026-10-18: cấp quyền admin bằng `ADMIN_EMAILS` trong `.env`
 - `ADMIN_EMAILS=a@gmail.com,b@ctu.edu.vn` (cách nhau bằng dấu phẩy/chấm phẩy/khoảng trắng, không phân biệt hoa thường). Đăng nhập thành công bằng email trong danh sách → có `role='admin'`: tài khoản chưa có thì được tạo luôn với quyền admin, tài khoản đã có thì được nâng quyền ở lần đăng nhập kế (không cần sửa DB tay).
-- Thứ tự kiểm tra khi đăng nhập (Google và dev-login dùng chung `_login`): (1) email thuộc `ADMIN_EMAILS` hoặc user đã là admin → cho qua, miễn giới hạn tên miền; (2) không phải admin → phải thuộc `ALLOWED_EMAIL_DOMAINS` (đuôi ctu.edu.vn / edu.ctu.vn); (3) tài khoản bị vô hiệu hoá vẫn bị chặn kể cả là admin.
+- Thứ tự kiểm tra khi đăng nhập (Google và dev-login dùng chung `_login`): (1) email thuộc `ADMIN_EMAILS` hoặc user đã là admin → cho qua, miễn giới hạn tên miền; (2) không phải admin → phải thuộc `ALLOWED_EMAIL_DOMAINS` (đuôi `@student.ctu.edu.vn`); (3) tài khoản bị vô hiệu hoá vẫn bị chặn kể cả là admin.
 - Bỏ email khỏi `.env` KHÔNG tự hạ quyền (tránh tự khoá mình; muốn hạ thì sửa `users.role` trong DB). Test: `tests/test_admin_emails.py`.

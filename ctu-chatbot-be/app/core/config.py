@@ -104,8 +104,8 @@ class Settings(BaseSettings):
 
     # Tên miền email được phép đăng nhập (khớp domain chính xác hoặc subdomain).
     # Đặt ALLOWED_EMAIL_DOMAINS=[] trong .env để cho MỌI email đăng nhập (chỉ khi test).
-    # CHƯA CHỐT: brainstorm ghi ".edu.ctu.vn" nhưng email sinh viên thật là "@student.ctu.edu.vn".
-    allowed_email_domains: list[str] = ["ctu.edu.vn", "edu.ctu.vn"]
+    # Chỉ email sinh viên CTU (@student.ctu.edu.vn). Admin được miễn, xem app/core/access.py.
+    allowed_email_domains: list[str] = ["student.ctu.edu.vn"]
 
     cors_origins: list[str] = [
         "http://localhost:5173",

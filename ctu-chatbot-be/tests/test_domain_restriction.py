@@ -24,7 +24,7 @@ def _open_mode(monkeypatch):
 
 
 def _restricted_mode(monkeypatch):
-    monkeypatch.setattr(settings, "allowed_email_domains", ["ctu.edu.vn", "edu.ctu.vn"])
+    monkeypatch.setattr(settings, "allowed_email_domains", ["student.ctu.edu.vn"])
 
 
 def test_restricted_mode_blocks_new_non_ctu_account(client, google_enabled, monkeypatch):
@@ -60,3 +60,13 @@ def test_admin_is_exempt_from_domain_restriction(client, google_enabled, session
 def test_ctu_account_still_allowed_when_restricted(client, google_enabled, monkeypatch):
     res = _google_login(client, monkeypatch, "b2100001@student.ctu.edu.vn")
     assert res.status_code == 200
+
+
+@pytest.mark.parametrize("email", [
+    "b2100001@student.edu.ctu.vn", "someone@ctu.edu.vn", "someone@edu.ctu.vn",
+    "someone@evilstudent.ctu.edu.vn", "someone@student.ctu.edu.vn.evil.com",
+])
+def test_only_student_domain_is_allowed_by_default(client, google_enabled, monkeypatch, email):
+    monkeypatch.setattr(settings, "allowed_email_domains", type(settings).model_fields["allowed_email_domains"].default)
+    assert _google_login(client, monkeypatch, email).status_code == 403
+    assert _google_login(client, monkeypatch, "b2100001@student.ctu.edu.vn").status_code == 200

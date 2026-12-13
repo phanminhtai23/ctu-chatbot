@@ -126,7 +126,7 @@ export default function Login() {
               <Icon name="info" className="mt-[3px] flex-none text-accent" />
               <span>
                 {t('login.domainPre')}
-                <strong className="font-semibold text-heading">.edu.ctu.vn</strong>
+                <strong className="font-semibold text-heading">@student.ctu.edu.vn</strong>
                 {t('login.domainPost')}
               </span>
             </div>
@@ -142,7 +142,7 @@ export default function Login() {
                   type="email"
                   required
                   autoComplete="email"
-                  placeholder="b2100001@student.edu.ctu.vn"
+                  placeholder="b2100001@student.ctu.edu.vn"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="mb-3 box-border min-h-11 w-full rounded-lg border border-field bg-surface px-3.5 py-2 font-sans text-[15px] text-heading outline-accent placeholder:text-muted"

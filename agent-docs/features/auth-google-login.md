@@ -5,7 +5,7 @@
 
 ## What
 
-Sinh viên đăng nhập bằng Google, chỉ cho phép email thuộc domain `.edu.ctu.vn` (sinh viên CTU).
+Sinh viên đăng nhập bằng Google, chỉ cho phép email thuộc đuôi `@student.ctu.edu.vn` (sinh viên CTU).
 
 ## Scope chi tiết
 
@@ -28,7 +28,7 @@ Sinh viên đăng nhập bằng Google, chỉ cho phép email thuộc domain `.e
   - Lưu ở `localStorage` (không phải cookie HttpOnly) cho đơn giản khi FE/BE khác domain; đánh đổi: script độc hại chạy trong trang (XSS) đọc được token. Nếu cần chặt hơn, chuyển refresh token sang cookie HttpOnly + SameSite.
   - Chưa làm: dọn định kỳ các refresh token đã hết hạn trong DB.
 - `POST /api/v1/auth/dev-login` (404 khi `ENV != dev`) + form đăng nhập thử (`VITE_DEV_LOGIN=true`) chỉ để dev khi chưa có Client ID; tắt ở production.
-- Domain email cho phép: `ALLOWED_EMAIL_DOMAINS` (mặc định `ctu.edu.vn`, `edu.ctu.vn`) — domain sinh viên thật quan sát được khi có người đăng nhập Google: `...@student.edu.ctu.vn` (khớp `edu.ctu.vn` theo kiểu subdomain, đúng như brainstorm). `ctu.edu.vn` giữ lại cho email giảng viên/nhân viên nếu có — chưa xác nhận, bỏ khỏi danh sách nếu không cần.
+- Domain email cho phép: `ALLOWED_EMAIL_DOMAINS`, mặc định chỉ `student.ctu.edu.vn` (user chốt 2026-12-13). Bản trước ghi ngược thành `edu.ctu.vn` theo brainstorm và cho cả `ctu.edu.vn`; hai đuôi này giờ bị chặn, kể cả tài khoản đã tạo (trừ admin).
   - Đặt `ALLOWED_EMAIL_DOMAINS=[]` trong `.env` BE để cho MỌI email đăng nhập (chỉ khi test); xoá dòng đó để quay lại giới hạn.
   - **Tài khoản `role='admin'` được miễn giới hạn tên miền** (để admin dùng Gmail cá nhân). User thường: tài khoản mới phải đúng domain; tài khoản cũ sai domain bị chặn cả lúc đăng nhập lẫn với token đã cấp (`can_access` trong `app/core/access.py`, kiểm tra ở `get_current_user`).
 - Điều hướng sau đăng nhập (`pages/Login.tsx`): admin luôn vào `/admin/feedback`; user thường quay lại trang đang định vào (nếu bị chặn giữa chừng) hoặc `/chat`. Tự bấm đăng xuất thì **không** nhớ trang cũ (`loggedOut` trong `AuthProvider`) — đã từng lỗi: đăng xuất ở `/profile` làm lần đăng nhập sau bị đưa thẳng vào `/profile`.

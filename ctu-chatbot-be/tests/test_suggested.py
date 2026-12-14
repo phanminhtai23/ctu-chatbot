@@ -65,6 +65,45 @@ def test_cache_is_in_sync_with_the_questions_and_expectations_in_the_build_scrip
         assert not problems, f"[{item_id}] {problems}\n{item.answer}"
 
 
+def test_recorded_steps_match_the_script_and_the_real_tools():
+    """Các bước ở "Xem chi tiết" phải là kết quả công cụ thật, không phải chữ gõ tay."""
+    from app.services.tools.agent_tools import MATH_TOOLS
+
+    script = _load_script()
+    math = {tool.name: tool for tool in MATH_TOOLS}
+    for item in suggested.load():
+        assert [s["kind"] for s in item.trace] == ["analyze", *["tool"] * len(script.TRACE_STEPS[item.id]), "answer"]
+        assert all(s["status"] == "done" for s in item.trace)
+        for step, (name, args) in zip(item.trace[1:-1], script.TRACE_STEPS[item.id]):
+            assert (step["tool"], step["label"]) == (name, args["purpose"])
+            if name in math:
+                assert step["result"] == str(math[name].invoke(args))
+            else:
+                assert f"Điều {item.sources[0]['article']}" in step["summary"]
+
+
+def test_stream_replays_the_steps_within_the_wait(monkeypatch, client, auth_headers, first):
+    from app.services.chat import service
+
+    waits = []
+    monkeypatch.setattr(service, "_sleep", waits.append)
+    conv_id = _new_conversation(client, auth_headers)
+    res = client.post(f"/api/v1/conversations/{conv_id}/messages/stream", headers=auth_headers, json={"content": first.question})
+    events = parse_sse(res.text)
+    kinds = [kind for kind, _ in events]
+    steps = [data["step"] for kind, data in events if kind == "step"]
+    assert [s["status"] for s in steps] == ["running", "done"] * len(first.trace)
+    assert all("result" not in s for s in steps if s["status"] == "running")  # chưa xong thì chưa lộ kết quả
+    reply = events[-1][1]["assistant_message"]
+    before_first_word = len([s for s in steps[: kinds.index("token") - 1] if s["status"] == "done"])
+    assert before_first_word == len(first.trace) - 1
+    assert sum(waits[: len(first.trace)]) == pytest.approx(reply["first_token_seconds"], abs=0.01)
+    assert 2 <= reply["first_token_seconds"] <= 3
+    assert [s["label"] for s in reply["trace"]] == [s["label"] for s in first.trace]
+    detail = client.get(f"/api/v1/conversations/{conv_id}", headers=auth_headers).json()
+    assert len(detail["messages"][1]["trace"]) == len(first.trace)  # mở lại vẫn xem được
+
+
 # ---- so khớp câu hỏi ----
 
 

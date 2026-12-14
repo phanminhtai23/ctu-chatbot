@@ -28,6 +28,7 @@ TOOL_LABELS = {
     "compare_numbers": "So sánh",
     "project_gpa": "Dự phóng ĐTBCTL",
     "plan_gpa_grades": "Tính số tín chỉ theo điểm chữ",
+    "rank_scholarship": "Xếp mức học bổng",
 }
 RESULT_CHARS = 1500  # kết quả công cụ lưu lại để xem chi tiết; dài hơn thì cắt
 THOUGHT_CHARS = 4000

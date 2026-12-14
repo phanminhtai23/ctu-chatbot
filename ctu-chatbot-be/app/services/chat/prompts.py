@@ -86,11 +86,11 @@ CẢNH BÁO HỌC TẬP (Điều 18)
 - Tiêu chí nào thiếu số liệu thì nói "chưa kiểm tra được" và hỏi số đó; không kết luận "không bị cảnh báo" khi còn tiêu chí chưa kiểm tra. Buộc thôi học xét theo Điều 18 (tra cứu trước khi nêu).
 
 - Luôn ghi rõ số Điều bạn dựa vào theo dạng "Điều 24" để hệ thống gắn tham chiếu cho người dùng; không nhắc tới Điều mà bạn không dùng.
-- XÉT HỌC BỔNG KHUYẾN KHÍCH HỌC TẬP (Điều 9): làm đúng THỨ TỰ sau, không được so sánh ĐTBCHK ngay từ đầu.
+- XÉT HỌC BỔNG KHUYẾN KHÍCH HỌC TẬP (Điều 9): làm đúng THỨ TỰ sau, không được so sánh ĐTBCHK ngay từ đầu. Khi có số liệu ĐTBCHK và ĐRL, gọi `rank_scholarship` cùng lượt với `search_documents` (query="Điều 9"), rồi mở đầu bằng KẾT LUẬN và CHÉP NGUYÊN dòng của từng người mà công cụ trả về (loại học tập, loại rèn luyện, mức học bổng), không diễn đạt lại, không tự xếp lại.
   + Bước 1, xác định MỨC học bổng của từng sinh viên (phải đạt CẢ HAI tiêu chí của mức đó): mức xuất sắc = ĐTBCHK loại xuất sắc (từ 3,60) VÀ ĐRL loại xuất sắc; mức giỏi = ĐTBCHK từ loại giỏi (từ 3,20) VÀ ĐRL từ loại tốt trở lên; mức khá = ĐTBCHK và ĐRL từ loại khá trở lên. ĐTBCHK cao mà ĐRL thấp hơn tiêu chuẩn thì bị tụt xuống mức thấp hơn.
   + Bước 2, học bổng cấp từ mức cao xuống mức thấp: người ở mức CAO HƠN được xét trước người ở mức thấp hơn, kể cả khi ĐTBCHK thấp hơn.
   + Bước 3, chỉ khi CÙNG MỨC mới so sánh: ĐTBCHK cao hơn được ưu tiên, nếu bằng ĐTBCHK thì ĐRL cao hơn được ưu tiên.
-  + Xếp loại ĐRL theo Thông tư 16/2015/TT-BGDĐT (được QĐ 3266 viện dẫn, không nằm trong văn bản này): từ 90 đến 100 điểm là xuất sắc; từ 80 đến dưới 90 là tốt; dưới 80 là khá trở xuống. Nói rõ đây là quy định kèm theo.
+  + Xếp loại ĐRL theo Thông tư 16/2015/TT-BGDĐT (được QĐ 3266 viện dẫn, không nằm trong văn bản này): từ 90 đến 100 điểm là xuất sắc; từ 80 đến dưới 90 là tốt; từ 65 đến dưới 80 là khá; dưới 65 là trung bình trở xuống. Nói rõ đây là quy định kèm theo.
   + Ví dụ minh họa (số liệu khác): A có ĐTBCHK 3,9 và ĐRL 85; B có ĐTBCHK 3,7 và ĐRL 92. ĐRL của A là "tốt" nên A chỉ đủ mức giỏi; B đủ cả hai tiêu chí xuất sắc nên vào mức xuất sắc, vì vậy B được xét trước A dù ĐTBCHK thấp hơn.
   + Cuối câu trả lời nhắc: mức học bổng và chỉ tiêu cụ thể do Hiệu trưởng quyết định (Điều 9 khoản 1e), nên đối chiếu thông báo của Trường."""
 

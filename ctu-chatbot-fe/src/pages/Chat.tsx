@@ -41,6 +41,9 @@ import { getSuggestions, type Suggestion } from '../lib/suggestions'
 
 const STICK_THRESHOLD_PX = 120
 
+const NEW_CHAT = 'new' // khoá bản nháp khi chưa mở cuộc trò chuyện nào
+const NO_FILES: PendingFile[] = []
+
 type FeedbackTarget = { type: FeedbackType; messageId: string | null }
 
 export default function Chat() {
@@ -168,18 +171,31 @@ export default function Chat() {
   }, [conversationId])
 
   // --- Gửi tin & nhận câu trả lời theo từng đoạn ---
-  const [draft, setDraft] = useState('')
+  // Bản nháp (chữ đang gõ + tệp đính kèm) giữ riêng theo từng cuộc trò chuyện, đổi qua lại không lẫn nhau.
+  const draftKey = conversationId ?? NEW_CHAT
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const draft = drafts[draftKey] ?? ''
+  const updateDraft = useCallback(
+    (key: string, change: (text: string) => string) => setDrafts((all) => ({ ...all, [key]: change(all[key] ?? '') })),
+    [],
+  )
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     busyRef.current = busy
   }, [busy])
   const [chatError, setChatError] = useState<string | null>(null)
   // Tệp (PDF / ảnh) đang chuẩn bị đính kèm: tải lên ngay khi chọn, gửi cùng tin nhắn kế tiếp.
-  const [pending, setPending] = useState<PendingFile[]>([])
-  const pendingRef = useRef<PendingFile[]>([])
+  const [pendingFiles, setPendingFiles] = useState<Record<string, PendingFile[]>>({})
+  const pending = pendingFiles[draftKey] ?? NO_FILES
+  const pendingRef = useRef<Record<string, PendingFile[]>>({})
   useEffect(() => {
-    pendingRef.current = pending
-  }, [pending])
+    pendingRef.current = pendingFiles
+  }, [pendingFiles])
+  const updatePending = useCallback(
+    (key: string, change: (list: PendingFile[]) => PendingFile[]) =>
+      setPendingFiles((all) => ({ ...all, [key]: change(all[key] ?? NO_FILES) })),
+    [],
+  )
   // Lỗi khi gửi tin (bị giới hạn tốc độ, chatbot bận, lỗi LLM...) hiện trong hộp thoại có GIF; lỗi khác vẫn dùng banner.
   const [errorDialog, setErrorDialog] = useState<ChatErrorInfo | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -187,10 +203,10 @@ export default function Chat() {
   const send = useCallback(
     async (text: string) => {
       const content = text.trim()
-      const files = pendingRef.current.filter((p) => p.status === 'ready' && p.file)
+      const files = (pendingRef.current[draftKey] ?? NO_FILES).filter((p) => p.status === 'ready' && p.file)
       if ((!content && files.length === 0) || busy) return
-      setPending([]) // tệp đã được đính kèm vào tin này; còn lưu trong kho của người dùng
-      pendingRef.current = []
+      updatePending(draftKey, () => []) // tệp đã được đính kèm vào tin này; còn lưu trong kho của người dùng
+      pendingRef.current = { ...pendingRef.current, [draftKey]: [] }
 
       const stamp = Date.now()
       const tempBotId = `tmp-bot-${stamp}`
@@ -201,7 +217,7 @@ export default function Chat() {
       abortRef.current = controller
       setBusy(true)
       setChatError(null)
-      setDraft('')
+      updateDraft(draftKey, () => '')
       stickRef.current = true
       setMessages((list) => [
         ...list,
@@ -253,8 +269,8 @@ export default function Chat() {
         const aborted = err instanceof DOMException && err.name === 'AbortError'
         const info = aborted ? null : classifyChatError(err, t)
         if (info?.kind !== 'warning') {
-          setDraft((current) => current || content) // tin bị chặn vì chửi thề thì không trả lại ô nhập
-          setPending((current) => (current.length > 0 ? current : files)) // trả lại các tệp đã chọn để gửi lại
+          updateDraft(draftKey, (current) => current || content) // tin bị chặn vì chửi thề thì không trả lại ô nhập
+          updatePending(draftKey, (current) => (current.length > 0 ? current : files)) // trả lại các tệp đã chọn để gửi lại
         }
         if (info) setErrorDialog(info)
         if (createdId) {
@@ -269,7 +285,7 @@ export default function Chat() {
         setBusy(false)
       }
     },
-    [busy, conversationId, navigate, t],
+    [busy, conversationId, draftKey, navigate, t, updateDraft, updatePending],
   )
 
   // --- Tạo cuộc trò chuyện mới: bấm nút là gọi API tạo ngay ---
@@ -324,7 +340,8 @@ export default function Chat() {
   const maxUploadBytes = usage?.max ?? 5 * 1024 * 1024
 
   const addFiles = (picked: File[]) => {
-    const room = MAX_ATTACHMENTS - pendingRef.current.length
+    const target = draftKey // tải lên xong thì vẫn gắn vào cuộc trò chuyện lúc chọn tệp, dù người dùng đã chuyển đi
+    const room = MAX_ATTACHMENTS - (pendingRef.current[target] ?? NO_FILES).length
     if (picked.length > room) setChatError(fillTemplate(t('chat.attach.tooMany'), { count: MAX_ATTACHMENTS }))
     for (const file of picked.slice(0, Math.max(room, 0))) {
       const kind = file.type === 'application/pdf' ? 'pdf' : ATTACH_ACCEPT_TYPES.includes(file.type) ? 'image' : null
@@ -337,26 +354,26 @@ export default function Chat() {
         continue
       }
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-      setPending((list) => [...list, { key, name: file.name, size: file.size, kind, status: 'uploading' }])
+      updatePending(target, (list) => [...list, { key, name: file.name, size: file.size, kind, status: 'uploading' }])
       uploadFile(file)
         .then((res) => {
-          if (!pendingRef.current.some((p) => p.key === key)) {
+          if (!pendingRef.current[target]?.some((p) => p.key === key)) {
             deleteFile(res.file.id).then(refreshUsage, () => {}) // người dùng đã bỏ tệp trong lúc đang tải lên
             return
           }
-          setPending((list) => list.map((p) => (p.key === key ? { ...p, status: 'ready', file: res.file } : p)))
+          updatePending(target, (list) => list.map((p) => (p.key === key ? { ...p, status: 'ready', file: res.file } : p)))
           setUsage({ used: res.used_bytes, quota: res.quota_bytes, max: res.max_upload_bytes })
         })
         .catch((err) => {
           const message = fileErrorMessage(fileErrorCode(err), t, maxUploadBytes)
-          setPending((list) => list.map((p) => (p.key === key ? { ...p, status: 'error', error: message } : p)))
+          updatePending(target, (list) => list.map((p) => (p.key === key ? { ...p, status: 'error', error: message } : p)))
         })
     }
   }
 
   const removePending = (key: string) => {
-    const item = pendingRef.current.find((p) => p.key === key)
-    setPending((list) => list.filter((p) => p.key !== key))
+    const item = pendingRef.current[draftKey]?.find((p) => p.key === key)
+    updatePending(draftKey, (list) => list.filter((p) => p.key !== key))
     if (item?.status === 'ready' && item.file) deleteFile(item.file.id).then(refreshUsage, () => {}) // bỏ tệp chưa gửi thì xoá luôn cho đỡ tốn dung lượng
   }
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -704,7 +721,7 @@ export default function Chat() {
         <Composer
           floating={<ScrollToLatest scrollRef={scrollRef} stickRef={stickRef} busy={busy} />}
           value={draft}
-          onChange={setDraft}
+          onChange={(text) => updateDraft(draftKey, () => text)}
           onSend={() => send(draft)}
           onStop={() => abortRef.current?.abort()}
           busy={busy}

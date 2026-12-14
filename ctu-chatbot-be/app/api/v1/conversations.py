@@ -40,6 +40,11 @@ from app.services.usage import record_usage
 
 logger = logging.getLogger("app.chat")
 
+
+def _log_llm_failure(conversation_id: uuid.UUID, exc: Exception) -> None:
+    logger.warning("Gọi LLM thất bại conversation=%s %s: %s", conversation_id, type(exc).__name__, exc)
+
+
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
 TITLE_MAX = 60
@@ -279,15 +284,18 @@ def send_message(
     except BlockedMessage as exc:
         _record_abuse(db, user, User.profanity_count)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.code) from None
-    except LLMNotConfigured:
+    except LLMNotConfigured as exc:
+        _log_llm_failure(conv_id, exc)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="LLM_NOT_CONFIGURED") from None
     except LLMUnavailable as exc:
+        _log_llm_failure(conv_id, exc)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="LLM_RATE_LIMITED",
             headers={"Retry-After": str(exc.retry_after)},
         ) from None
-    except LLMError:
+    except LLMError as exc:
+        _log_llm_failure(conv_id, exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail="LLM_ERROR") from None
     finally:
         if holding:
@@ -418,11 +426,14 @@ def stream_response(
             with sessionmaker() as session:
                 _record_abuse(session, SimpleNamespace(id=user_id), User.profanity_count)
             terminal = _sse("error", {"code": exc.code})
-        except LLMNotConfigured:
+        except LLMNotConfigured as exc:
+            _log_llm_failure(conv_id, exc)
             terminal = _sse("error", {"code": "LLM_NOT_CONFIGURED"})
         except LLMUnavailable as exc:
+            _log_llm_failure(conv_id, exc)
             terminal = _sse("error", {"code": "LLM_RATE_LIMITED", "retry_after": exc.retry_after})
-        except LLMError:
+        except LLMError as exc:
+            _log_llm_failure(conv_id, exc)
             terminal = _sse("error", {"code": "LLM_ERROR"})
         except Exception:  # noqa: BLE001 - không để stream đứt không báo gì cho client
             logger.exception("Lỗi không mong đợi khi stream câu trả lời")

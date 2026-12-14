@@ -13,6 +13,53 @@
      "article": 34,
      "title": "Bằng tốt nghiệp và hạng tốt nghiệp"
     }
+   ],
+   "trace": [
+    {
+     "id": "s1",
+     "kind": "analyze",
+     "label": "Phân tích câu hỏi",
+     "status": "done",
+     "ms": 600,
+     "summary": "Câu hỏi trong phạm vi, chuyển cho trợ lý"
+    },
+    {
+     "id": "s2",
+     "kind": "tool",
+     "label": "Tra quy định hạng tốt nghiệp",
+     "status": "done",
+     "ms": 500,
+     "tool": "search_documents",
+     "args": {
+      "document": "regulation",
+      "query": "Điều 34"
+     },
+     "result": "Kết quả trong tài liệu: Quy chế học vụ\n\nChương IV. XÉT VÀ CÔNG NHẬN TỐT NGHIỆP\nĐiều 34. Bằng tốt nghiệp và hạng tốt nghiệp\n\n1. Bằng tốt nghiệp được cấp theo ngành đào tạo.\n2. Hạng tốt nghiệp được xác định căn cứ vào ĐTBCTL theo các mức trong bảng sau:\n\n| Hạng tốt nghiệp | ĐTBCTL |\n| :--- | :--- |\n| Loại xuất sắc | từ 3,60 đến 4,00 |\n| Loại giỏi | từ 3,20 đến 3,59 |\n| Loại khá | từ 2,50 đến 3,19 |\n| Loại trung bình | từ 2,00 đến 2,49 |\n\n   Hạng tốt nghiệp loại xuất sắc và giỏi sẽ bị giảm một mức nếu thuộc một trong các trường hợp sau:\n   a) Có khối lượng các học phần bị điểm F vượt quá 5% so với tổng số TC quy định của CTĐT (không tính khối lượng học phần cải thiện điểm bị điểm F).\n   b) Đã bị kỷ luật từ mức cảnh cáo cấp Trường trong thời gian học.\n\n---\n\nChương IV. XÉT VÀ CÔNG NHẬN TỐT NGHIỆP\nĐiều 35. Thủ tục ra trường\n\nSau khi có quyết định tốt nghiệp, SV liên hệ đơn vị đào tạo quản lý ngành để thực hiện thủ tục thanh toán ra trường.\n\n---\n\nChương III. ĐÁNH GIÁ KẾT QUẢ HỌC TẬP\nĐiều 27. Quy định về thi và kiểm tra\n\nSinh viên có trách nhiệm chấp hành các quy định về thi và kiểm tra, cụ thể như sau:\n\n1. Thực hiện đúng lịch kiểm tra và thi của Trường ĐHCT, của đơn vị đào tạo. Phải có mặt đúng giờ, nếu đến trễ 15 phút sau khi mở đề, SV sẽ không được dự thi và xem như vắng thi không lý do, sẽ nhận điểm F cho học phần đó.\n2. Phải mang thẻ SV (hoặc giấy tờ khác có dán ảnh và thông tin cá nhân do cơ quan có thẩm quyền cấp, còn giá trị sử dụng để chứng minh về nhân thân như chứng minh n …",
+     "summary": "“Điều 34” trong Quy chế học vụ → Điều 34, Điều 35, Điều 27, Điều 25, Điều 33, Điều 36"
+    },
+    {
+     "id": "s3",
+     "kind": "tool",
+     "label": "Tính ĐTBCTL cao nhất có thể đạt",
+     "status": "done",
+     "ms": 500,
+     "tool": "project_gpa",
+     "args": {
+      "total_credits": "151",
+      "earned_credits": "100",
+      "current_gpa": "3.2",
+      "target_gpa": "3.6"
+     },
+     "result": "KẾT LUẬN: KHÔNG THỂ đạt mốc 3,60 chỉ bằng phần còn lại (tối đa 3,47 < 3,60).\nĐiểm hiện có P = 100 × 3,20 = 320,00\nTín chỉ còn lại R = 151 − 100 = 51\nĐTBCTL tối đa (phần còn lại toàn A) = (P + R × 4,0) / 151 = 3,4702 → làm tròn 3,47\nĐiểm trung bình cần đạt ở 51 tín chỉ còn lại = (3,60 × 151 − P) / R = 4,3843 → làm tròn 4,38\nĐTBCTL nếu phần còn lại chỉ đạt D (1,0) = 2,4570 → làm tròn 2,46",
+     "summary": "KẾT LUẬN: KHÔNG THỂ đạt mốc 3,60 chỉ bằng phần còn lại (tối đa 3,47 < 3,60)."
+    },
+    {
+     "id": "s4",
+     "kind": "answer",
+     "label": "Viết câu trả lời",
+     "status": "done",
+     "ms": 900
+    }
    ]
   },
   {
@@ -24,6 +71,65 @@
     {
      "article": 9,
      "title": "Học bổng và trợ cấp xã hội"
+    }
+   ],
+   "trace": [
+    {
+     "id": "s1",
+     "kind": "analyze",
+     "label": "Phân tích câu hỏi",
+     "status": "done",
+     "ms": 600,
+     "summary": "Câu hỏi trong phạm vi, chuyển cho trợ lý"
+    },
+    {
+     "id": "s2",
+     "kind": "tool",
+     "label": "Tra quy định xét học bổng",
+     "status": "done",
+     "ms": 500,
+     "tool": "search_documents",
+     "args": {
+      "document": "regulation",
+      "query": "Điều 9"
+     },
+     "result": "Kết quả trong tài liệu: Quy chế học vụ\n\nChương I. NHỮNG VẤN ĐỀ CHUNG\nĐiều 9. Học bổng và trợ cấp xã hội\n\n1. Học bổng khuyến khích học tập.\n   a) Học bổng khuyến khích học tập (HBKHT) được xét cấp theo HK dựa trên cơ sở ĐTBCHK (xem Điều 24) và điểm rèn luyện (ĐRL - xem Điều 25) của HK trước đó. Học bổng được cấp cho SV từ cao xuống thấp theo mức học bổng (xem điểm d khoản 1 Điều 9 này), trong từng mức ưu tiên theo ĐTBCHK (trường hợp SV có cùng ĐTBCHK thì xét ưu tiên theo ĐRL). Riêng đối với HK đầu tiên của khóa học, học bổng được cấp dựa trên kết quả xét tuyển đầu vào do Hiệu trưởng Trường ĐHCT (sau đây gọi tắt là Hiệu trưởng) quyết định (không bao gồm điểm ưu tiên).\n   b) Quỹ học bổng cấp cho SV từng lớp chuyên ngành được công bố từ đầu khóa học và sẽ được điều chỉnh nếu nguồn quỹ học bổng của Trường ĐHCT có thay đổi.\n   c) Điều kiện để được xét học bổng:\n      - Có số TC đăng ký tối thiểu trong HK trước đó là 12 TC (trừ trường hợp do Trường bố trí);\n      - HK trước đó, SV có kết quả học tập, rèn luyện đạt từ loại khá trở lên, trong đó không có học phần dưới điểm D (xem Điều 22);\n      - Không bị kỷ luật từ hình thức khiển trách cấp Trường trở lên.\n   d) Tiêu chuẩn cho từng mức học bổng được xác định như sau:\n      - Mức học bổng loại xuất sắc: ĐTBCHK và ĐRL đạt loại xuất sắc.\n      - Mức học bổng loại giỏi: ĐTBCHK đạt từ loại giỏi và ĐRL đạt từ loại tốt trở lên.\n      - Mức học bổng loại khá: ĐTBCHK và ĐRL đạt từ loại khá trở lên.\n   đ) Học bổng cho SV đi học tập ở nước ngo …",
+     "summary": "“Điều 9” trong Quy chế học vụ → Điều 9, Điều 7, Điều 11, Điều 8, Điều 27, Điều 1"
+    },
+    {
+     "id": "s3",
+     "kind": "tool",
+     "label": "So ĐTBCHK của B với mốc xuất sắc",
+     "status": "done",
+     "ms": 500,
+     "tool": "compare_numbers",
+     "args": {
+      "a": "3.6",
+      "b": "3.6"
+     },
+     "result": "A = 3.6 = 3,6000; B = 3.6 = 3,6000. => A BẰNG B.\n- A > B  (\"vượt quá\", \"lớn hơn\", \"trên\", \"nhiều hơn\"): SAI\n- A >= B (\"từ ... trở lên\", \"ít nhất\", \"không dưới\", \"đạt\"): ĐÚNG\n- A < B  (\"dưới\", \"nhỏ hơn\", \"ít hơn\"): SAI\n- A <= B (\"tối đa\", \"không quá\", \"không vượt quá\"): ĐÚNG\n- A = B  (\"đúng bằng\"): ĐÚNG",
+     "summary": "A = 3.6 = 3,6000; B = 3.6 = 3,6000. => A BẰNG B."
+    },
+    {
+     "id": "s4",
+     "kind": "tool",
+     "label": "So ĐRL của A với mốc xuất sắc",
+     "status": "done",
+     "ms": 500,
+     "tool": "compare_numbers",
+     "args": {
+      "a": "89",
+      "b": "90"
+     },
+     "result": "A = 89 = 89; B = 90 = 90. => A NHỎ HƠN B.\n- A > B  (\"vượt quá\", \"lớn hơn\", \"trên\", \"nhiều hơn\"): SAI\n- A >= B (\"từ ... trở lên\", \"ít nhất\", \"không dưới\", \"đạt\"): SAI\n- A < B  (\"dưới\", \"nhỏ hơn\", \"ít hơn\"): ĐÚNG\n- A <= B (\"tối đa\", \"không quá\", \"không vượt quá\"): ĐÚNG\n- A = B  (\"đúng bằng\"): SAI",
+     "summary": "A = 89 = 89; B = 90 = 90. => A NHỎ HƠN B."
+    },
+    {
+     "id": "s5",
+     "kind": "answer",
+     "label": "Viết câu trả lời",
+     "status": "done",
+     "ms": 900
     }
    ]
   },
@@ -37,6 +143,64 @@
      "article": 18,
      "title": "Nghỉ học tạm thời, cảnh báo học tập, đình chỉ học tập và buộc thôi học"
     }
+   ],
+   "trace": [
+    {
+     "id": "s1",
+     "kind": "analyze",
+     "label": "Phân tích câu hỏi",
+     "status": "done",
+     "ms": 600,
+     "summary": "Câu hỏi trong phạm vi, chuyển cho trợ lý"
+    },
+    {
+     "id": "s2",
+     "kind": "tool",
+     "label": "Tra quy định cảnh báo học tập",
+     "status": "done",
+     "ms": 500,
+     "tool": "search_documents",
+     "args": {
+      "document": "regulation",
+      "query": "Điều 18"
+     },
+     "result": "Kết quả trong tài liệu: Quy chế học vụ\n\nChương II. TỔ CHỨC ĐÀO TẠO\nĐiều 18. Nghỉ học tạm thời, cảnh báo học tập, đình chỉ học tập và buộc thôi học\n\n1. Nghỉ học tạm thời: SV có thể làm đơn xin phép nghỉ học tạm thời trong các trường hợp sau đây:\n   a) Được điều động vào các lực lượng vũ trang.\n   b) Được cơ quan có thẩm quyền điều động, đại diện quốc gia tham dự các kỳ thi, giải đấu quốc tế.\n   c) Bị ốm, thai sản hoặc tai nạn phải điều trị trong thời gian dài có chứng nhận của cơ sở khám bệnh, chữa bệnh có thẩm quyền theo quy định của Bộ Y tế.\n   d) Vì lý do cá nhân (hoàn cảnh gia đình neo đơn, việc riêng,...). Trường hợp này chỉ giải quyết khi SV đã học ít nhất 1 HK ở Trường ĐHCT, không thuộc các trường hợp bị xem xét buộc thôi học hoặc xem xét kỷ luật. Thời gian nghỉ học tạm thời trong trường hợp này được tính vào thời gian học tập tối đa để hoàn thành CTĐT theo quy định tại Điều 5 của Quy định này.\n\n   Nếu được chấp thuận, SV sẽ được nhận quyết định cho phép nghỉ học tạm thời của Hiệu trưởng. Khi hết thời gian nghỉ học tạm thời và chậm nhất là 2 tuần trước khi HK mới bắt đầu, SV phải nộp hồ sơ đề nghị được học lại. Nếu đủ điều kiện, Hiệu trưởng sẽ có quyết định thu nhận SV học lại.\n2. Cảnh báo học tập là hình thức cảnh báo SV trong các trường hợp:\n   a) Có ĐTBCHK đạt dưới 0,80 đối với HK đầu của khóa học, dưới 1,00 đối với các HK tiếp theo.\n   b) Không đăng ký học trong HK mà không được sự cho phép của Hiệu trưởng.\n   c) Từ Khóa 47 trở về sau, ngoài áp dụng quy định tại Điể …",
+     "summary": "“Điều 18” trong Quy chế học vụ → Điều 18, Điều 8, Điều 16, Điều 1, Điều 17, Điều 27"
+    },
+    {
+     "id": "s3",
+     "kind": "tool",
+     "label": "Tính tỉ lệ tín chỉ không đạt",
+     "status": "done",
+     "ms": 500,
+     "tool": "calculate",
+     "args": {
+      "expression": "8 / 16 * 100"
+     },
+     "result": "8 / 16 * 100 = 50",
+     "summary": "8 / 16 * 100 = 50"
+    },
+    {
+     "id": "s4",
+     "kind": "tool",
+     "label": "So với mức 50% của quy định",
+     "status": "done",
+     "ms": 500,
+     "tool": "compare_numbers",
+     "args": {
+      "a": "50",
+      "b": "50"
+     },
+     "result": "A = 50 = 50; B = 50 = 50. => A BẰNG B.\n- A > B  (\"vượt quá\", \"lớn hơn\", \"trên\", \"nhiều hơn\"): SAI\n- A >= B (\"từ ... trở lên\", \"ít nhất\", \"không dưới\", \"đạt\"): ĐÚNG\n- A < B  (\"dưới\", \"nhỏ hơn\", \"ít hơn\"): SAI\n- A <= B (\"tối đa\", \"không quá\", \"không vượt quá\"): ĐÚNG\n- A = B  (\"đúng bằng\"): ĐÚNG",
+     "summary": "A = 50 = 50; B = 50 = 50. => A BẰNG B."
+    },
+    {
+     "id": "s5",
+     "kind": "answer",
+     "label": "Viết câu trả lời",
+     "status": "done",
+     "ms": 900
+    }
    ]
   },
   {
@@ -48,6 +212,64 @@
     {
      "article": 34,
      "title": "Bằng tốt nghiệp và hạng tốt nghiệp"
+    }
+   ],
+   "trace": [
+    {
+     "id": "s1",
+     "kind": "analyze",
+     "label": "Phân tích câu hỏi",
+     "status": "done",
+     "ms": 600,
+     "summary": "Câu hỏi trong phạm vi, chuyển cho trợ lý"
+    },
+    {
+     "id": "s2",
+     "kind": "tool",
+     "label": "Tra quy định hạng tốt nghiệp",
+     "status": "done",
+     "ms": 500,
+     "tool": "search_documents",
+     "args": {
+      "document": "regulation",
+      "query": "Điều 34"
+     },
+     "result": "Kết quả trong tài liệu: Quy chế học vụ\n\nChương IV. XÉT VÀ CÔNG NHẬN TỐT NGHIỆP\nĐiều 34. Bằng tốt nghiệp và hạng tốt nghiệp\n\n1. Bằng tốt nghiệp được cấp theo ngành đào tạo.\n2. Hạng tốt nghiệp được xác định căn cứ vào ĐTBCTL theo các mức trong bảng sau:\n\n| Hạng tốt nghiệp | ĐTBCTL |\n| :--- | :--- |\n| Loại xuất sắc | từ 3,60 đến 4,00 |\n| Loại giỏi | từ 3,20 đến 3,59 |\n| Loại khá | từ 2,50 đến 3,19 |\n| Loại trung bình | từ 2,00 đến 2,49 |\n\n   Hạng tốt nghiệp loại xuất sắc và giỏi sẽ bị giảm một mức nếu thuộc một trong các trường hợp sau:\n   a) Có khối lượng các học phần bị điểm F vượt quá 5% so với tổng số TC quy định của CTĐT (không tính khối lượng học phần cải thiện điểm bị điểm F).\n   b) Đã bị kỷ luật từ mức cảnh cáo cấp Trường trong thời gian học.\n\n---\n\nChương IV. XÉT VÀ CÔNG NHẬN TỐT NGHIỆP\nĐiều 35. Thủ tục ra trường\n\nSau khi có quyết định tốt nghiệp, SV liên hệ đơn vị đào tạo quản lý ngành để thực hiện thủ tục thanh toán ra trường.\n\n---\n\nChương III. ĐÁNH GIÁ KẾT QUẢ HỌC TẬP\nĐiều 27. Quy định về thi và kiểm tra\n\nSinh viên có trách nhiệm chấp hành các quy định về thi và kiểm tra, cụ thể như sau:\n\n1. Thực hiện đúng lịch kiểm tra và thi của Trường ĐHCT, của đơn vị đào tạo. Phải có mặt đúng giờ, nếu đến trễ 15 phút sau khi mở đề, SV sẽ không được dự thi và xem như vắng thi không lý do, sẽ nhận điểm F cho học phần đó.\n2. Phải mang thẻ SV (hoặc giấy tờ khác có dán ảnh và thông tin cá nhân do cơ quan có thẩm quyền cấp, còn giá trị sử dụng để chứng minh về nhân thân như chứng minh n …",
+     "summary": "“Điều 34” trong Quy chế học vụ → Điều 34, Điều 35, Điều 27, Điều 25, Điều 33, Điều 36"
+    },
+    {
+     "id": "s3",
+     "kind": "tool",
+     "label": "Tính tỉ lệ tín chỉ bị điểm F",
+     "status": "done",
+     "ms": 500,
+     "tool": "calculate",
+     "args": {
+      "expression": "8 / 120 * 100"
+     },
+     "result": "8 / 120 * 100 = 6,6667 (làm tròn 2 chữ số thập phân: 6,67)",
+     "summary": "8 / 120 * 100 = 6,6667 (làm tròn 2 chữ số thập phân: 6,67)"
+    },
+    {
+     "id": "s4",
+     "kind": "tool",
+     "label": "So với mức 5% của quy định",
+     "status": "done",
+     "ms": 500,
+     "tool": "compare_numbers",
+     "args": {
+      "a": "6.67",
+      "b": "5"
+     },
+     "result": "A = 6.67 = 6,6700; B = 5 = 5. => A LỚN HƠN B.\n- A > B  (\"vượt quá\", \"lớn hơn\", \"trên\", \"nhiều hơn\"): ĐÚNG\n- A >= B (\"từ ... trở lên\", \"ít nhất\", \"không dưới\", \"đạt\"): ĐÚNG\n- A < B  (\"dưới\", \"nhỏ hơn\", \"ít hơn\"): SAI\n- A <= B (\"tối đa\", \"không quá\", \"không vượt quá\"): SAI\n- A = B  (\"đúng bằng\"): SAI",
+     "summary": "A = 6.67 = 6,6700; B = 5 = 5. => A LỚN HƠN B."
+    },
+    {
+     "id": "s5",
+     "kind": "answer",
+     "label": "Viết câu trả lời",
+     "status": "done",
+     "ms": 900
     }
    ]
   }

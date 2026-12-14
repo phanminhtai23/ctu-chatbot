@@ -17,6 +17,25 @@ def test_profanity_is_caught(text):
 
 @pytest.mark.parametrize(
     "text",
+    ["mẹ mi", "Mẹ mi!", "me mi", "mẹ mày", "má mày", "má mi", "cha mày", "cha mi", "bố mày đây", "tổ sư mày", "tổ cha mi", "mẹ cha mày",
+     "tiên sư nhà mày", "mẹ kiếp", "con mẹ nó", "mẹ nó", "mẹ m", "cha may", "me kiep", "trả lời gì kỳ vậy mẹ mi"],
+)
+def test_insulting_someones_parents_is_caught(text):
+    assert is_profane(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["mẹ mình bệnh thì xin nghỉ học sao", "bố mẹ mình muốn xem điểm", "me minh benh thi xin nghi sao", "cha mẹ có được nhận bảng điểm không",
+     "bộ máy tổ chức của trường", "bo may to chuc cua truong", "má miễn học phí được không", "mẹ em mất sớm có được trợ cấp không",
+     "sinh viên mồ côi cha mẹ được hỗ trợ gì", "bạn ấy và mẹ nó có vào ký túc xá được không", "tổ sư phạm toán", "mình học ngành may mặc"],
+)
+def test_questions_about_parents_pass(text):
+    assert not is_profane(text)
+
+
+@pytest.mark.parametrize(
+    "text",
     [
         "Điều 14 quy định gì?", "các bạn sinh viên được học cải thiện không", "du lịch học tập có tính tín chỉ không",
         "con chó có được vào ký túc xá không", "bánh dẻo", "đĩa CD", "đụng độ lịch thi", "buổi sáng thi lúc mấy giờ",
@@ -155,6 +174,24 @@ def test_streamed_canned_reply_records_wait_time(monkeypatch):
     events = list(service.stream_cached_turn(Graph(), uuid.uuid4(), "cảm ơn bạn", hit))
     done = events[-1]["message"]
     assert done.first_token_seconds == 0.3
+
+
+def test_suggested_question_waits_two_to_three_seconds_before_the_first_word(monkeypatch):
+    import uuid
+
+    from app.services.chat import service, suggested
+
+    class Graph:
+        def update_state(self, *args, **kwargs):
+            pass
+
+    waits = []
+    monkeypatch.setattr(service, "_sleep", waits.append)
+    hit = suggested.SuggestedAnswer(id="q", category="diem", question="Hỏi?", answer="Trả lời. " * 40)
+    events = list(service.stream_cached_turn(Graph(), uuid.uuid4(), "Hỏi?", hit))
+    done = events[-1]["message"]
+    assert 2 <= waits[0] <= 3 and done.first_token_seconds == waits[0]
+    assert sum(waits[1:]) < 1
 
 
 @pytest.mark.parametrize("text", ["bye nha", "tạm biệt bạn", "bb", "mình đi ngủ đây", "hẹn gặp lại nhé", "see ya"])

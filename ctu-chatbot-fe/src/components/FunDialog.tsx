@@ -26,14 +26,22 @@ type Props = {
   labelId: string
   /** 'side': GIF bên trái, chữ bên phải (mặc định); 'center': GIF to ở giữa, huy hiệu + lời chào ở dưới */
   layout?: 'side' | 'center'
+  /** Còn > 0 giây thì chưa cho đóng bằng bất kỳ cách nào; số giây hiện trên nút */
+  lockedFor?: number
 }
 
 /**
  * Khung hộp thoại "vui" dùng chung, bố cục NGANG: GIF ngẫu nhiên bên trái, bên phải là huy hiệu icon tròn xinh + tiêu đề +
  * lời nhắn + một nút (trên điện thoại thì xếp dọc). Dùng <dialog> gốc nên có sẵn khoá cuộn nền, bắt phím Esc, trả focus khi đóng.
  */
-export default function FunDialog({ open, onClose, gif, tone, icon, title, message, extra, actionLabel, overlay, labelId, layout = 'side' }: Props) {
+export default function FunDialog({ open, onClose, gif, tone, icon, title, message, extra, actionLabel, overlay, labelId, layout = 'side', lockedFor = 0 }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
+  const locked = lockedFor > 0
+  const requestClose = () => {
+    if (!locked) onClose()
+  }
+  const buttonTone = locked ? 'cursor-not-allowed bg-ctu-navy opacity-60' : 'cursor-pointer bg-ctu-navy hover:bg-ctu-navy-dark'
+  const buttonText = locked ? `${actionLabel} (${lockedFor}s)` : actionLabel
 
   useEffect(() => {
     const dialog = ref.current
@@ -46,8 +54,10 @@ export default function FunDialog({ open, onClose, gif, tone, icon, title, messa
     <dialog
       ref={ref}
       aria-labelledby={labelId}
-      onClose={onClose}
-      onClick={(e) => e.target === ref.current && onClose()}
+      onCancel={(e) => locked && e.preventDefault()}
+      // Chrome vẫn đóng khi bấm Esc lần thứ hai dù đã chặn onCancel: đang khoá thì mở lại ngay.
+      onClose={() => (locked ? ref.current?.showModal() : onClose())}
+      onClick={(e) => e.target === ref.current && requestClose()}
       className={`m-auto w-[calc(100%-32px)] ${layout === 'center' ? 'max-w-[640px]' : 'max-w-[780px]'} max-h-[calc(100dvh-24px)] overflow-y-auto rounded-3xl border border-line bg-surface p-0 text-muted shadow-[0_24px_60px_rgba(0,0,0,.4)] backdrop:bg-black/60`}
     >
       {open && overlay}
@@ -67,11 +77,12 @@ export default function FunDialog({ open, onClose, gif, tone, icon, title, messa
             {extra && <div>{extra}</div>}
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               autoFocus
-              className="mt-3 min-h-12 w-full cursor-pointer rounded-xl border-0 bg-ctu-navy px-8 py-3 font-sans text-base font-semibold text-white hover:bg-ctu-navy-dark sm:w-auto sm:min-w-[260px]"
+              aria-disabled={locked}
+              className={`mt-3 min-h-12 w-full rounded-xl border-0 px-8 py-3 font-sans text-base font-semibold tabular-nums text-white sm:w-auto sm:min-w-[260px] ${buttonTone}`}
             >
-              {actionLabel}
+              {buttonText}
             </button>
           </div>
         </div>
@@ -97,11 +108,12 @@ export default function FunDialog({ open, onClose, gif, tone, icon, title, messa
           {extra && <div>{extra}</div>}
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             autoFocus
-            className="mt-2 min-h-11 w-full cursor-pointer self-start rounded-xl border-0 bg-ctu-navy px-8 py-2.5 font-sans text-base font-semibold text-white hover:bg-ctu-navy-dark sm:w-auto"
+            aria-disabled={locked}
+            className={`mt-2 min-h-11 w-full self-start rounded-xl border-0 px-8 py-2.5 font-sans text-base font-semibold tabular-nums text-white sm:w-auto ${buttonTone}`}
           >
-            {actionLabel}
+            {buttonText}
           </button>
         </div>
       </div>

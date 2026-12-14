@@ -11,7 +11,7 @@ from langchain_core.tools import StructuredTool
 
 from app.services.chat.scope import REGULATION
 from app.services.rag.citations import cited_sources
-from app.services.tools.calculator import calculate_text, compare_text, plan_gpa_grades_text, project_gpa_text
+from app.services.tools.calculator import calculate_text, compare_text, plan_gpa_grades_text, project_gpa_text, rank_scholarship_text
 from app.services.tools.web_search import WebSearchSession
 
 logger = logging.getLogger("app.chat")
@@ -221,4 +221,19 @@ PLAN_GPA_GRADES_TOOL = StructuredTool.from_function(
     ),
 )
 
-MATH_TOOLS = [CALCULATE_TOOL, COMPARE_TOOL, PROJECT_GPA_TOOL, PLAN_GPA_GRADES_TOOL]
+def _rank_scholarship(students: str, purpose: str = "") -> str:
+    return rank_scholarship_text(students)
+
+
+RANK_SCHOLARSHIP_TOOL = StructuredTool.from_function(
+    func=_rank_scholarship,
+    name="rank_scholarship",
+    description=(
+        "Xếp mức học bổng khuyến khích học tập (xuất sắc, giỏi, khá) và thứ tự xét theo Điều 9. LUÔN dùng khi người dùng cho "
+        "ĐTBCHK và ĐRL của một hay nhiều sinh viên rồi hỏi mức học bổng hoặc ai được xét trước; không tự xếp loại. "
+        "`students`: mỗi người dạng \"tên:ĐTBCHK:ĐRL\", cách nhau bằng dấu chấm phẩy, dấu CHẤM cho số thập phân, "
+        "ví dụ \"Lan:3.45:82; Minh:3.1:95\". Thiếu ĐTBCHK hoặc ĐRL của ai thì hỏi lại, không đoán. " + PURPOSE_HELP
+    ),
+)
+
+MATH_TOOLS = [CALCULATE_TOOL, COMPARE_TOOL, PROJECT_GPA_TOOL, PLAN_GPA_GRADES_TOOL, RANK_SCHOLARSHIP_TOOL]

@@ -230,7 +230,7 @@ def test_disconnected_waiter_releases_ticket_without_waiting_for_other_user(
     assert parse_sse(retry.text)[-1][0] == "done"
 
 
-def test_stream_error_is_sent_as_event_and_rolls_back(client, auth_headers, fake_llm):
+def test_stream_error_is_sent_as_event_and_rolls_back(client, auth_headers, fake_llm, caplog):
     conv_id = _new_conversation(client, auth_headers)
 
     fake_llm.error = LLMUnavailable(retry_after=7)
@@ -243,6 +243,7 @@ def test_stream_error_is_sent_as_event_and_rolls_back(client, auth_headers, fake
 
     fake_llm.error = LLMError("boom")
     assert parse_sse(_stream(client, auth_headers, conv_id, "hỏi").text)[-1][1] == {"code": "LLM_ERROR"}
+    assert f"conversation={conv_id} LLMError: boom" in caplog.text  # người vận hành phải thấy lỗi trong log
 
     detail = client.get(f"/api/v1/conversations/{conv_id}", headers=auth_headers).json()
     assert detail["messages"] == []  # không để lại tin "mồ côi"

@@ -14,6 +14,8 @@ const looks: Record<ChatErrorInfo['kind'], { icon: IconName; tone: FunTone; titl
   warning: { icon: 'warn', tone: 'warn', title: 'chat.fun.warning.title' },
 }
 
+const WARNING_LOCK_SECONDS = 10 // cảnh báo chửi thề: phải chờ hết giờ mới tắt được
+
 const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
 /** Hộp thoại vui khi người dùng bị giới hạn tốc độ hoặc chat bị lỗi: GIF ngẫu nhiên + lời nhắn + (nếu có) đếm ngược. */
@@ -27,7 +29,8 @@ export default function ChatErrorDialog({ error, onClose }: { error: ChatErrorIn
     if (!error) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- chọn GIF ngẫu nhiên đúng một lần mỗi khi hộp thoại mở
     setGif((previous) => pickGif(errorGifs, previous))
-    setRemaining(error.retryAfter && error.retryAfter > 0 ? Math.min(error.retryAfter, 3600) : 0)
+    if (error.kind === 'warning') setRemaining(WARNING_LOCK_SECONDS)
+    else setRemaining(error.retryAfter && error.retryAfter > 0 ? Math.min(error.retryAfter, 3600) : 0)
   }, [error])
 
   useEffect(() => {
@@ -47,6 +50,7 @@ export default function ChatErrorDialog({ error, onClose }: { error: ChatErrorIn
       labelId="chat-error-title"
       gif={isWarning ? warningGif : gif}
       layout={isWarning ? 'center' : 'side'}
+      lockedFor={isWarning ? remaining : 0}
       tone={look.tone}
       icon={look.icon}
       title={error?.title ?? t(look.title)}

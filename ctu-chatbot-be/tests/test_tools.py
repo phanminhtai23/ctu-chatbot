@@ -406,3 +406,28 @@ def test_non_empty_reply_is_not_retried():
     llm = FlakyLLM(empty_with_tools=0)
     assert ask_graph(llm) == "đã hồi phục"
     assert llm.with_tools == 1
+
+
+@pytest.mark.parametrize(("students", "verdict"), [
+    ("A:3.8:89; B:3.6:90", "B > A"),  # 3,60 đã là xuất sắc; ĐRL 89 kéo A xuống mức giỏi
+    ("A:3.8:89; B:3.7:93", "B > A"),
+    ("A:3.8:92; B:3.7:95", "A > B"),  # cùng mức: so ĐTBCHK
+    ("A:3.7:91; B:3.7:95", "B > A"),  # cùng ĐTBCHK: so ĐRL
+    ("A:3.7:90; B:3.7:90; C:2.6:70", "A = B > C"),
+    ("A:3,59:99", "A đạt mức học bổng giỏi"),
+    ("A:3.595:99", "A đạt mức học bổng xuất sắc"),  # làm tròn 2 chữ số
+    ("A:3.9:79", "A đạt mức học bổng khá"),
+    ("A:3.9:64", "A không đủ mức học bổng nào"),
+    ("A:2.49:95; B:3:60", "không ai đủ mức học bổng"),
+])
+def test_rank_scholarship_follows_article_9(students, verdict):
+    from app.services.tools.calculator import rank_scholarship_text
+
+    assert verdict in rank_scholarship_text(students).splitlines()[0]
+
+
+@pytest.mark.parametrize("students", ["", "A 3.8 89", "A:4.2:90", "A:3.5:101", "A:x:90", ":3.5:90"])
+def test_rank_scholarship_rejects_bad_input(students):
+    from app.services.tools.calculator import rank_scholarship_text
+
+    assert rank_scholarship_text(students).startswith("LỖI")

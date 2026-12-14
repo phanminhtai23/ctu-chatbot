@@ -12,8 +12,9 @@ from app.services.chat.graph import now_iso
 from app.services.chat.text import message_text
 
 
-CACHED_DELAY_SECONDS = (0.6, 1.0)  # câu trả lời có sẵn hiện trong 0,6-1 giây: vẫn có hiệu ứng gõ nhưng không bắt chờ
-CACHED_FIRST_TOKEN_SECONDS = 0.3  # câu bắt bằng code: chữ đầu hiện sau 0,3 s, giao diện hiện đúng số này
+CACHED_FIRST_TOKEN_SECONDS = 0.3  # chào hỏi, cảm ơn...: chữ đầu hiện sau 0,3 s, giao diện hiện đúng số này
+SUGGESTED_FIRST_TOKEN_SECONDS = (2.0, 3.0)  # câu hỏi gợi ý: chờ ngẫu nhiên 2-3 s rồi mới hiện chữ
+CACHED_TYPING_SECONDS = (0.3, 0.7)  # thời gian gõ phần còn lại của câu trả lời có sẵn
 _sleep = time.sleep  # test thay bằng hàm không làm gì
 
 
@@ -173,6 +174,7 @@ def cached_turn(
     duration: float | None = None,
     author_name: str | None = None,
     first_token: float | None = CACHED_FIRST_TOKEN_SECONDS,
+    trace: list[dict] | None = None,
 ) -> tuple[ChatMessage, ChatMessage]:
     """Trả lời câu hỏi gợi ý bằng câu trả lời có sẵn: KHÔNG gọi LLM, embedding hay công cụ.
 
@@ -190,6 +192,7 @@ def cached_turn(
             "retrieved": [],
             "sources": list(hit.sources),
             "tools": [],
+            "trace": list(hit.trace if trace is None else trace),
             "cached": True,
         },
     )
@@ -197,19 +200,37 @@ def cached_turn(
     return to_chat_message(human), to_chat_message(reply)  # type: ignore[return-value]
 
 
+def _paced(trace: list[dict], first_token: float, typing: float) -> list[dict]:
+    """Chia thời gian chờ cho các bước đã ghi, theo tỉ lệ thời gian thật; bước cuối (viết câu trả lời) gồm cả lúc gõ chữ."""
+    weights = [max(step.get("ms") or 0, 200) for step in trace]
+    steps = [{**step, "ms": round(first_token * 1000 * weight / sum(weights))} for step, weight in zip(trace, weights)]
+    if steps:
+        steps[-1]["ms"] += round(typing * 1000)
+    return steps
+
+
 def stream_cached_turn(
     graph, conversation_id: uuid.UUID, text: str, hit: suggested.SuggestedAnswer, author_name: str | None = None
 ) -> Generator[dict, None, None]:
-    """Như cached_turn nhưng trả các sự kiện giống stream_turn (user_message, nhiều token, done) để FE không phải khác đi."""
-    duration = random.uniform(*CACHED_DELAY_SECONDS)
+    """Như cached_turn nhưng trả các sự kiện giống stream_turn (user_message, step, token, done) để FE không phải khác đi."""
     pieces = suggested.chunks(hit.answer)
-    first_token = CACHED_FIRST_TOKEN_SECONDS
-    user_msg, bot_msg = cached_turn(graph, conversation_id, text, hit, duration, author_name, first_token)
+    smalltalk = hit.category == "smalltalk"
+    first_token = CACHED_FIRST_TOKEN_SECONDS if smalltalk else round(random.uniform(*SUGGESTED_FIRST_TOKEN_SECONDS), 1)
+    typing = random.uniform(*CACHED_TYPING_SECONDS)
+    trace = _paced(hit.trace, first_token, typing)
+    user_msg, bot_msg = cached_turn(graph, conversation_id, text, hit, first_token + typing, author_name, first_token, trace)
     yield {"type": "user_message", "message": user_msg}
+    for index, step in enumerate(trace):
+        yield {"type": "step", "step": {k: step[k] for k in ("id", "kind", "label", "tool", "args") if k in step} | {"status": "running", "ms": None}}
+        if index < len(trace) - 1:
+            _sleep(step["ms"] / 1000)
+            yield {"type": "step", "step": step}
+    wait = trace[-1]["ms"] / 1000 - typing if trace else first_token  # các bước trước đã chờ phần của mình
     for index, piece in enumerate(pieces):
-        # Chữ đầu sau đúng 0,3 s, phần còn lại rải đều cho tới hết 0,6-1 giây, giống đang stream thật.
-        _sleep(first_token if index == 0 else max(0.0, duration - first_token) / max(1, len(pieces) - 1))
+        _sleep(wait if index == 0 else typing / max(1, len(pieces) - 1))
         yield {"type": "token", "text": piece}
+    if trace:
+        yield {"type": "step", "step": trace[-1]}
     yield {"type": "done", "message": bot_msg}
 
 

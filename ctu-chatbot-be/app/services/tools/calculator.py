@@ -249,6 +249,54 @@ def project_gpa_text(total_credits: str, earned_credits: str, current_gpa: str, 
     return verdict + "\n" + "\n".join(lines)
 
 
+# Xếp loại học tập theo ĐTBCHK (Điều 24) và rèn luyện theo ĐRL (Thông tư 16/2015/TT-BGDĐT).
+_RANKS = ("dưới khá", "khá", "giỏi", "xuất sắc")
+_GPA_FLOORS = ((Fraction(36, 10), 3, "từ 3,60"), (Fraction(32, 10), 2, "từ 3,20 đến 3,59"), (Fraction(25, 10), 1, "từ 2,50 đến 3,19"), (Fraction(0), 0, "dưới 2,50"))
+_CONDUCT_FLOORS = ((90, 3, "xuất sắc", "từ 90"), (80, 2, "tốt", "từ 80 đến dưới 90"), (65, 1, "khá", "từ 65 đến dưới 80"), (0, 0, "dưới khá", "dưới 65"))
+
+
+def rank_scholarship_text(students: str) -> str:
+    """Xếp mức học bổng khuyến khích học tập và thứ tự xét (Điều 9 khoản 1) từ "tên:ĐTBCHK:ĐRL; ..."."""
+    rows = []
+    try:
+        for part in filter(None, (p.strip() for p in str(students).split(";"))):
+            fields = [f.strip() for f in part.rsplit(":", 2)]
+            if len(fields) != 3 or not fields[0]:
+                raise CalculatorError('mỗi sinh viên ghi dạng "tên:ĐTBCHK:ĐRL", cách nhau bằng dấu chấm phẩy.')
+            gpa, conduct = (evaluate(f.replace(",", ".")) for f in fields[1:])
+            if not 0 <= gpa <= 4 or not 0 <= conduct <= 100:
+                raise CalculatorError("ĐTBCHK phải trong thang 0 đến 4 và ĐRL trong thang 0 đến 100.")
+            gpa = round_half_up(gpa)
+            study, study_band = next((rank, band) for floor, rank, band in _GPA_FLOORS if gpa >= floor)
+            behave, behave_name, behave_band = next((rank, name, band) for floor, rank, name, band in _CONDUCT_FLOORS if conduct >= floor)
+            rows.append((min(study, behave), gpa, conduct, fields[0], f"{_RANKS[study]} ({study_band})", f"{behave_name} ({behave_band})"))
+        if not rows:
+            raise CalculatorError("chưa có sinh viên nào.")
+    except CalculatorError as exc:
+        return f"LỖI: {exc}"
+    rows.sort(key=lambda r: r[:3], reverse=True)
+    lines = []
+    for level, gpa, conduct, name, study, behave in rows:
+        shown = format_number(conduct, 0 if conduct.denominator == 1 else 2)
+        result = f"mức học bổng {_RANKS[level].upper()}" if level else "KHÔNG đủ mức học bổng nào"
+        lines.append(f"- {name}: ĐTBCHK {format_number(gpa)} là loại {study}; ĐRL {shown} là loại {behave} → {result}")
+    eligible = [r for r in rows if r[0]]
+    if len(rows) == 1:
+        verdict = f"KẾT LUẬN: {rows[0][3]} " + (f"đạt mức học bổng {_RANKS[rows[0][0]]}." if eligible else "không đủ mức học bổng nào.")
+    elif not eligible:
+        verdict = "KẾT LUẬN: không ai đủ mức học bổng."
+    else:
+        order = eligible[0][3]
+        for before, after in zip(eligible, eligible[1:]):
+            order += (" = " if before[:3] == after[:3] else " > ") + after[3]
+        verdict = f"KẾT LUẬN: thứ tự xét học bổng là {order}."
+    rule = (
+        "Cách xếp: phải đạt cả hai tiêu chí của mức; mức cao xét trước; cùng mức thì ĐTBCHK cao hơn trước, bằng nhau thì ĐRL cao hơn trước. "
+        "Chưa xét các điều kiện khác ở Điều 9 (từ 12 TC, không có học phần dưới D, không bị kỷ luật)."
+    )
+    return "\n".join([verdict, "Chép nguyên các dòng sau vào câu trả lời:", *lines, rule])
+
+
 def plan_gpa_grades_text(
     total_credits: str, earned_credits: str, current_gpa: str, target_gpa: str,
     higher_grade: str = "", other_grade: str = "",

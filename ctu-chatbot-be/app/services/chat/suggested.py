@@ -23,6 +23,7 @@ class SuggestedAnswer:
     question: str
     answer: str
     sources: list[dict] = field(default_factory=list)  # [{article, title}]
+    trace: list[dict] = field(default_factory=list)  # các bước hiện ở "Xem chi tiết", xem record_trace trong script sinh file
 
 
 def normalize(text: str) -> str:
@@ -44,6 +45,7 @@ def load() -> tuple[SuggestedAnswer, ...]:
             question=item["question"],
             answer=item["answer"],
             sources=list(item.get("sources") or []),
+            trace=list(item.get("trace") or []),
         )
         for item in data.get("items", [])
     )

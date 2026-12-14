@@ -121,7 +121,7 @@ def test_agent_gets_every_tool_and_the_document_list(monkeypatch):
     graph, _, _ = _graph(llm, monkeypatch, nodes=[DORM_NODE])
     _ask(graph, "Ký túc xá đóng cửa lúc mấy giờ?")
     assert set(llm.tool_names[0]) == {
-        "calculate", "compare_numbers", "project_gpa", "plan_gpa_grades", "search_documents", "web_search",
+        "calculate", "compare_numbers", "project_gpa", "plan_gpa_grades", "rank_scholarship", "search_documents", "web_search",
     }
     assert '- id "regulation" - Quy chế học vụ' in llm.systems[0]
     assert '- id "noi-quy-ktx" - Nội quy ký túc xá: Nội quy nội trú ở ký túc xá.' in llm.systems[0]

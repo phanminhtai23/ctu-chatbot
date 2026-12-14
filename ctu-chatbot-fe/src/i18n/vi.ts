@@ -65,7 +65,7 @@ const vi = {
   'chat.questionLabel': 'Câu hỏi của bạn',
   'chat.send': 'Gửi',
   'chat.scrollToLatest': 'Xuống tin nhắn mới nhất',
-  'chat.disclaimer': 'Chatbot có thể trả lời không chính xác. Hãy đối chiếu với văn bản quy định gốc khi cần.',
+  'chat.disclaimer': 'CTU Chatbot là một AI và có thể mắc sai sót.',
 
   'admin.title': 'Quản trị viên',
 
@@ -553,8 +553,8 @@ const vi = {
   'reason.result': 'Kết quả',
   'reason.error': 'Lỗi',
   'reason.running': 'Đang chạy',
-  'chat.emptyTitle': 'Bạn muốn hỏi gì về quy chế học vụ?',
-  'chat.emptyHint': 'Hỏi bằng tiếng Việt hoặc tiếng Anh. Câu trả lời chỉ mang tính tham khảo.',
+  'chat.emptyTitle': '"Sốp" muốn tra cứu thông tin gì liên quan đến CTU?',
+  'chat.emptyHint': 'Câu trả lời chỉ mang tính tham khảo, đừng quên đối chiếu lại văn bản gốc nhé!',
   'chat.attachHint': 'Đính kèm PDF hoặc ảnh (tối đa {max} mỗi tệp, {count} tệp mỗi tin)',
   'chat.attach.remove': 'Bỏ tệp này',
   'chat.attach.uploading': 'Đang tải lên…',

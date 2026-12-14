@@ -36,7 +36,7 @@ def _isolated_settings(monkeypatch):
     monkeypatch.setattr(settings, "env", "dev")
     monkeypatch.setattr(settings, "web_search_enabled", False)  # bộ phân loại phạm vi thêm một lần gọi LLM; test nào cần thì bật
     monkeypatch.setattr(settings, "google_client_id", "")
-    monkeypatch.setattr(settings, "allowed_email_domains", ["student.ctu.edu.vn"])
+    monkeypatch.setattr(settings, "allowed_email_domains", ["ctu.edu.vn"])
 
 
 @pytest.fixture(autouse=True)

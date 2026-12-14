@@ -3,6 +3,8 @@ brainstorm.txt
 vector-docs/documents/qd3266/current/source.pdf
 vector-docs/documents/qd3266/current/ocr.txt
 local-data
+/backups/
+/tools/pull_server_data.py
 e2e-report
 .playwright-mcp/
 **/.hallmark/

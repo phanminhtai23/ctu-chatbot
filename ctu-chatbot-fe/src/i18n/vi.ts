@@ -48,8 +48,8 @@ const vi = {
   'login.title': 'Đăng nhập',
   'login.welcome': 'Chào mừng bạn quay lại.',
   'login.google': 'Đăng nhập bằng Google',
-  'login.domainPre': 'Chỉ tài khoản email sinh viên CTU (đuôi ',
-  'login.domainPost': ') mới đăng nhập được.',
+  'login.domainPre': 'Chỉ tài khoản email CTU (đuôi ',
+  'login.domainPost': ', ví dụ @student.ctu.edu.vn) mới đăng nhập được.',
   'login.terms': 'Bằng việc đăng nhập, bạn đồng ý sử dụng công cụ cho mục đích học tập.',
   'login.back': 'Quay lại trang chủ',
 
@@ -74,7 +74,7 @@ const vi = {
   'sidebar.expand': 'Mở rộng thanh bên',
 
   'login.googleSoon': 'Đăng nhập Google chưa được cấu hình.',
-  'login.errDomain': 'Email này không thuộc tên miền sinh viên CTU.',
+  'login.errDomain': 'Email này không phải email CTU.',
   'login.devTitle': 'Đăng nhập thử (chỉ môi trường dev)',
   'login.devEmail': 'Email sinh viên',
   'login.devSubmit': 'Đăng nhập',

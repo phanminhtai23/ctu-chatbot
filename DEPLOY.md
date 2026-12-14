@@ -114,7 +114,7 @@ LLM_MODEL=gemini-3.5-flash-lite
 PROXY_LLM_KEY=<token-trùng-với-proxy>
 GOOGLE_CLIENT_ID=<client-id>.apps.googleusercontent.com
 ADMIN_EMAILS=admin@ctu.edu.vn
-ALLOWED_EMAIL_DOMAINS=["student.ctu.edu.vn"]
+ALLOWED_EMAIL_DOMAINS=["ctu.edu.vn"]
 CHAT_RATE_LIMIT=10/5m,40/1d
 CHAT_MAX_CONCURRENT=4
 ```
@@ -158,7 +158,7 @@ Các biến backend nằm trong `/home/opc/projects/ctu-chatbot/ctu-chatbot-be/.
 | `LLM_MODEL` | Mặc định `gemini-3.5-flash-lite`. |
 | `GOOGLE_CLIENT_ID` | Client ID ở 2.2. Để trống thì tắt đăng nhập Google. |
 | `ADMIN_EMAILS` | Email quản trị viên, cách nhau bằng dấu phẩy. Đăng nhập bằng email này là có quyền admin (kể cả ngoài tên miền được phép). |
-| `ALLOWED_EMAIL_DOMAINS` | Danh sách JSON, mặc định `["student.ctu.edu.vn"]`: chỉ email sinh viên `@student.ctu.edu.vn` đăng nhập được, admin trong `ADMIN_EMAILS` được miễn. Nếu `.env` trên server còn danh sách cũ thì phải sửa, vì giá trị trong `.env` đè mặc định. **Không đặt `[]` ở production** (cho mọi email đăng nhập). |
+| `ALLOWED_EMAIL_DOMAINS` | Danh sách JSON, mặc định `["ctu.edu.vn"]`: nhận `@ctu.edu.vn` và mọi đuôi con như `@student.ctu.edu.vn` (không viết dấu `*`), admin trong `ADMIN_EMAILS` được miễn. Nếu `.env` trên server còn danh sách cũ thì phải sửa, vì giá trị trong `.env` đè mặc định. **Không đặt `[]` ở production** (cho mọi email đăng nhập). |
 | `CORS_ORIGINS` | FE và API cùng origin qua Nginx nên thường không cần đổi. Nếu tách domain, khai báo origin FE dạng JSON. |
 | `CHAT_RATE_LIMIT` | Giới hạn mỗi người dùng. Khuyến nghị `10/5m,40/1d` (xem mục 7). |
 | `CHAT_HISTORY_WINDOW` | Số tin gần nhất (câu hỏi + câu trả lời) gửi cho AI, mặc định 30 = 15 câu hỏi kèm trả lời. `0` = gửi toàn bộ. |

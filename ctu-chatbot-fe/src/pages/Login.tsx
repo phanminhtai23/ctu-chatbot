@@ -126,7 +126,7 @@ export default function Login() {
               <Icon name="info" className="mt-[3px] flex-none text-accent" />
               <span>
                 {t('login.domainPre')}
-                <strong className="font-semibold text-heading">@student.ctu.edu.vn</strong>
+                <strong className="font-semibold text-heading">ctu.edu.vn</strong>
                 {t('login.domainPost')}
               </span>
             </div>

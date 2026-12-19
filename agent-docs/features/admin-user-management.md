@@ -33,5 +33,6 @@ Danh sách người dùng có cột "Dung lượng" (đã dùng / hạn mức `U
 
 ### 2026-12-13: quota Gemini lấy số thật từ proxy
 - Thẻ "Quota Gemini hôm nay" trên dashboard hiện **từng model**: request/phút, request/ngày, còn lại, số key sẵn sàng. Trước đây ước tính theo lượt chat nên đếm thiếu (một câu hỏi gọi tool tốn nhiều request).
+- Bố cục (2026-12-19, user yêu cầu): "Toàn hệ thống" và "Quota Gemini hôm nay" xếp chồng, mỗi thẻ rộng hết trang (trước để cạnh nhau, thẻ trái bị kéo dài trống). Quota là lưới mỗi model một dòng: thanh tiến độ cho phút và ngày (xanh, vàng khi từ 80%, đỏ khi hết), nhãn "x / y key" (xanh đủ, vàng thiếu, đỏ hết). Điện thoại: mỗi model một khối xếp dọc có nhãn.
 - Số do proxy (`api-key-round-robin`) đếm theo từng cặp key + model và trả ở `GET /routes` (`quotas`, `day_reset_at`). BE chỉ đọc lại: `gemini_quota()` trong `app/services/llm/proxy.py`, API `GET /admin/stats/gemini-quota`; proxy tắt hoặc bản cũ → 503 `QUOTA_UNAVAILABLE`.
 - Chạm hạn mức ngày (`GEMINI_QUOTA_RPD_PER_PROJECT`) thì proxy cho cặp key + model đó nghỉ tới nửa đêm giờ Thái Bình Dương. Số đếm lưu ở volume `llm_proxy_data` (`docker-compose.prod.yml`) nên deploy lại không mất.

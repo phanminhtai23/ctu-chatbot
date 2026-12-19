@@ -10,6 +10,7 @@ import './app-routes.css'
 const Chat = lazy(() => import('./pages/Chat'))
 const DevGifs = lazy(() => import('./pages/DevGifs'))
 const Login = lazy(() => import('./pages/Login'))
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 const SharedView = lazy(() => import('./pages/SharedView'))
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
 const AdminDocuments = lazy(() => import('./pages/admin/AdminDocuments'))
@@ -25,6 +26,7 @@ export default function AppRoutes() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
           {import.meta.env.DEV && <Route path="/dev/gifs" element={<DevGifs />} />}
           <Route path="/s/:token" element={<SharedView />} />
           <Route

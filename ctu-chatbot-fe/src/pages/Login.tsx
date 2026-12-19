@@ -159,6 +159,8 @@ export default function Login() {
 
             <p className="mt-8 text-sm">
               {t('login.terms')}{' '}
+              <Link to="/privacy-policy" className="text-link hover:text-link-hover">{t('login.privacy')}</Link>
+              {' · '}
               <Link to="/" className="text-link hover:text-link-hover">{t('login.back')}</Link>
             </p>
           </div>

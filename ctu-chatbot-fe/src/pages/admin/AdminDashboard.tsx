@@ -120,14 +120,54 @@ function Mini({ label, value, hint }: { label: string; value: string; hint?: str
   )
 }
 
-function QuotaMini({ label, window }: { label: string; window: QuotaWindow }) {
-  const limited = window.capacity !== null && window.remaining !== null
+/** Một ô quota: số đã dùng / hạn mức và thanh tiến độ (vàng khi từ 80%, đỏ khi hết). */
+function QuotaCell({ label, window }: { label: string; window: QuotaWindow }) {
+  const cap = window.capacity
+  if (cap === null || cap <= 0) {
+    return (
+      <div className="min-w-0">
+        <div className="text-sm tabular-nums text-heading">{number(window.requests)}</div>
+        <div className="text-xs text-muted">Không đặt hạn mức</div>
+      </div>
+    )
+  }
+  const used = Math.min(window.requests / cap, 1)
+  const fill = used >= 1 ? 'bg-[#C62828] dark:bg-[#F5A3A3]' : used >= 0.8 ? 'bg-[#FBC500]' : 'bg-accent'
   return (
-    <Mini
-      label={label}
-      value={limited ? `${number(window.requests)} / ${number(window.capacity!)}` : number(window.requests)}
-      hint={limited ? `Còn ${number(window.remaining!)} request` : 'Không đặt hạn mức'}
-    />
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <span className="tabular-nums text-heading">
+          <strong className="font-semibold">{number(window.requests)}</strong>
+          <span className="text-muted"> / {number(cap)}</span>
+        </span>
+        <span className="text-xs tabular-nums text-muted">{Math.round(used * 100)}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={cap}
+        aria-valuenow={Math.min(window.requests, cap)}
+        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-tint"
+      >
+        <div className={`h-full rounded-full ${fill}`} style={{ width: `${used * 100}%`, minWidth: window.requests > 0 ? 4 : 0 }} />
+      </div>
+    </div>
+  )
+}
+
+/** Số key gọi được ngay: xanh khi đủ, vàng khi thiếu, đỏ khi không còn key nào. */
+function KeyBadge({ ready, total }: { ready: number; total: number }) {
+  const tone =
+    ready === 0
+      ? 'bg-[#FDE7E7] text-[#9B1C1C] dark:bg-[#3B1414] dark:text-[#F5A3A3]'
+      : ready < total
+        ? 'bg-[#FFF4CC] text-[#7A5B00] dark:bg-[#3A2F0A] dark:text-[#FBC500]'
+        : 'bg-[#E3F4EA] text-[#14602F] dark:bg-[#12301F] dark:text-[#8AD9A8]'
+  return (
+    <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${tone}`} title="Key sẵn sàng">
+      {number(ready)} / {number(total)} key
+    </span>
   )
 }
 
@@ -275,7 +315,7 @@ export default function AdminDashboard() {
 
   return (
     <AdminLayout title={t('admin.dash.title')} subtitle={t('admin.dash.subtitle')}>
-      <div className="mb-6 grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+      <div className="mb-6 flex flex-col gap-4">
         {stats && (
           <Card title={t('admin.dash.system')}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -289,16 +329,29 @@ export default function AdminDashboard() {
           {quotaError && <p role="alert" className="text-sm">Không tải được quota Gemini. Hệ thống sẽ thử lại.</p>}
           {quota && (
             <>
-              <div className="flex flex-col gap-4">
+              <div role="table" aria-label="Quota Gemini theo model">
+                <div role="row" className="hidden border-b border-line pb-2 text-xs text-muted sm:grid sm:grid-cols-[minmax(9rem,1fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_5.5rem] sm:items-center sm:gap-x-6">
+                  <span role="columnheader">Model</span>
+                  <span role="columnheader">Request / phút</span>
+                  <span role="columnheader">Request / ngày</span>
+                  <span role="columnheader" className="text-right">Key sẵn sàng</span>
+                </div>
                 {quota.models.map((m) => (
-                  <div key={m.model}>
-                    <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
-                      <span className="font-semibold text-heading">{m.model}</span>
-                      <span className="text-xs text-muted">{number(m.ready_keys)} / {number(quota.key_count)} key sẵn sàng</span>
+                  <div key={m.model} role="row" className="flex flex-col gap-3 border-b border-line py-3 last:border-0 sm:grid sm:grid-cols-[minmax(9rem,1fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_5.5rem] sm:items-center sm:gap-x-6 sm:gap-y-0">
+                    <div role="rowheader" className="flex items-center justify-between gap-3 sm:block">
+                      <span className="break-all font-semibold text-heading sm:break-normal">{m.model}</span>
+                      <span className="sm:hidden"><KeyBadge ready={m.ready_keys} total={quota.key_count} /></span>
                     </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <QuotaMini label="Request / phút" window={m.minute} />
-                      <QuotaMini label="Request / ngày" window={m.day} />
+                    <div role="cell">
+                      <div className="mb-1 text-xs text-muted sm:hidden">Request / phút</div>
+                      <QuotaCell label={`${m.model}: request mỗi phút`} window={m.minute} />
+                    </div>
+                    <div role="cell">
+                      <div className="mb-1 text-xs text-muted sm:hidden">Request / ngày</div>
+                      <QuotaCell label={`${m.model}: request mỗi ngày`} window={m.day} />
+                    </div>
+                    <div role="cell" className="hidden text-right sm:block">
+                      <KeyBadge ready={m.ready_keys} total={quota.key_count} />
                     </div>
                   </div>
                 ))}

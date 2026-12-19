@@ -470,6 +470,10 @@ export default function Landing() {
               {t('footer.contact')}
               <Icon name="arrow" size={15} />
             </a>
+            <a href="/privacy-policy">
+              {t('footer.privacy')}
+              <Icon name="arrow" size={15} />
+            </a>
             <a href="#top">
               {t('landing.backTop')}
               <Icon name="arrow" className="lp-up-icon" size={16} />

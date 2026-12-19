@@ -51,6 +51,7 @@ const vi = {
   'login.domainPre': 'Chỉ tài khoản email CTU (đuôi ',
   'login.domainPost': ', ví dụ @student.ctu.edu.vn) mới đăng nhập được.',
   'login.terms': 'Bằng việc đăng nhập, bạn đồng ý sử dụng công cụ cho mục đích học tập.',
+  'login.privacy': 'Chính sách bảo mật',
   'login.back': 'Quay lại trang chủ',
 
   'chat.new': 'Cuộc trò chuyện mới',

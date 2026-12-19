@@ -33,6 +33,7 @@ const viLanding = {
   'footer.links': 'Liên kết',
   'footer.site': 'Website Trường Đại học Cần Thơ',
   'footer.contact': 'Liên hệ',
+  'footer.privacy': 'Chính sách bảo mật',
   'footer.contactPlaceholder': 'kevinphan68.work@gmail.com',
   'landing.skip': 'Đến nội dung chính',
   'landing.nav.explore': 'Khám phá',

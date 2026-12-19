@@ -34,3 +34,9 @@ Sinh viên đăng nhập bằng Google, chỉ cho phép email CTU: `@ctu.edu.vn`
 - Điều hướng sau đăng nhập (`pages/Login.tsx`): admin luôn vào `/admin/feedback`; user thường quay lại trang đang định vào (nếu bị chặn giữa chừng) hoặc `/chat`. Tự bấm đăng xuất thì **không** nhớ trang cũ (`loggedOut` trong `AuthProvider`) — đã từng lỗi: đăng xuất ở `/profile` làm lần đăng nhập sau bị đưa thẳng vào `/profile`.
 - Chưa test với Google thật (cần Client ID); đã test BE bằng cách mock verifier và FE kiểm tra nút Google render.
 - Còn thiếu: không có refresh token / thu hồi token (revoke = `is_active=false`, kiểm tra mỗi request).
+
+## Chính sách bảo mật (2026-12-19)
+
+- Trang công khai `/privacy-policy` (`src/pages/PrivacyPolicy.tsx`), user yêu cầu để xuất bản Google OAuth. Có liên kết ở chân trang landing và dưới nút đăng nhập.
+- Nội dung: chỉ lấy tên, email, ảnh đại diện qua Google để định danh; liệt kê dữ liệu phát sinh (cuộc trò chuyện, tệp, góp ý, lượt dùng); không bán, không chia sẻ cho bên thứ ba vì quảng cáo/thương mại; nêu các dịch vụ hạ tầng xử lý dữ liệu (Gemini API, Cloudinary, Oracle Cloud, Cloudflare, DuckDuckGo); xóa dữ liệu: tự xóa trong app hoặc email `kevinphan68.work@gmail.com`, xử lý trong 30 ngày. Có tóm tắt tiếng Anh.
+- Chưa có API xóa tài khoản: yêu cầu xóa qua email do admin xử lý tay. Đổi dịch vụ hạ tầng hay cách xử lý dữ liệu thì phải sửa trang này và ngày cập nhật.
